@@ -1,4 +1,4 @@
-package com.example.ronflometre.ui.screens
+package com.example.ronflometre.ui.screens.statistiques
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
