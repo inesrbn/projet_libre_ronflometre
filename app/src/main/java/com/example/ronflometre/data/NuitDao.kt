@@ -36,4 +36,8 @@ interface NuitDao {
 
     @Query("DELETE FROM nuits")
     suspend fun supprimerToutesLesNuits()
+
+    // tous les sons de toutes les nuits (pour les Statistiques)
+    @Query("SELECT * FROM evenements ORDER BY heure")
+    fun tousLesEvenements(): Flow<List<Evenement>>
 }

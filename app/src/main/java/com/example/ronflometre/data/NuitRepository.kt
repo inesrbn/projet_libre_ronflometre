@@ -26,6 +26,8 @@ class NuitRepository(context: Context) {
     fun toutesLesNuits(): Flow<List<Nuit>> = dao.toutesLesNuits()
     fun evenements(nuitId: Long): Flow<List<Evenement>> = dao.evenementsDeLaNuit(nuitId)
 
+    fun tousLesEvenements(): Flow<List<Evenement>> = dao.tousLesEvenements()
+
     suspend fun supprimerToutesLesNuits() = dao.supprimerToutesLesNuits()
 
     // Pour tester le Journal sans micro : une fausse nuit de 23 h 30 à 7 h 00 avec des sons inventés
