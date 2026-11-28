@@ -46,9 +46,7 @@ fun NavGraph(
                 // Arrêter : la nuit est enregistrée, on va sur Journal
                 onArreter = {
                     navController.navigate(Routes.JOURNAL) {
-                        popUpTo(Routes.SOMMEIL) {
-                            inclusive = true
-                        }
+                        popUpTo(Routes.SOMMEIL)
                     }
                 }
             )
