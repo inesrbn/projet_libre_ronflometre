@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,14 +77,23 @@ fun NuitScreen(
 
     var aDejaDemande by remember { mutableStateOf(false) }
 
-    val launcherPermission = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { estAccordee ->
+    val launcherPermissions = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { resultats ->
         aDejaDemande = true
-        aLaPermission = estAccordee
-        if (estAccordee) {
+        val microAccordee = resultats[Manifest.permission.RECORD_AUDIO] ?: aLaPermission
+        aLaPermission = microAccordee
+        if (microAccordee) {
             viewModel.demarrerEcoute()
         }
+    }
+
+    fun demanderPermissions() {
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        launcherPermissions.launch(permissions.toTypedArray())
     }
 
     // Détecte automatiquement quand l'utilisateur revient des Paramètres Android
@@ -107,13 +117,12 @@ fun NuitScreen(
         }
     }
 
-    // À l'ouverture : création de la nuit dans Room + demande initiale de permission
+    // À l'ouverture : demande initiale de permission et démarrage du service d'écoute
     LaunchedEffect(Unit) {
-        viewModel.commencer()
         if (aLaPermission) {
             viewModel.demarrerEcoute()
         } else {
-            launcherPermission.launch(Manifest.permission.RECORD_AUDIO)
+            demanderPermissions()
         }
     }
 
@@ -128,7 +137,7 @@ fun NuitScreen(
             }
             context.startActivity(intent)
         } else {
-            launcherPermission.launch(Manifest.permission.RECORD_AUDIO)
+            demanderPermissions()
         }
     }
 
