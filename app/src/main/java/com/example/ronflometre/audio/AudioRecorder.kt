@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.log10
 import kotlin.math.sqrt
 
-// Capture audio avec AudioRecord
+// Enregistreur audio continu basé sur AudioRecord (16kHz, Mono, PCM 16-bit)
 class AudioRecorder(private val context: Context) {
 
     private var audioRecord: AudioRecord? = null
@@ -28,7 +28,6 @@ class AudioRecorder(private val context: Context) {
     val volumeDb: StateFlow<Float> = _volumeDb.asStateFlow()
 
     private val _estEnEcoute = MutableStateFlow(false)
-    val estEnEcoute: StateFlow<Boolean> = _estEnEcoute.asStateFlow()
 
     companion object {
         const val SAMPLE_RATE = 16000
@@ -38,21 +37,12 @@ class AudioRecorder(private val context: Context) {
 
     @SuppressLint("MissingPermission")
     fun demarrer(scope: CoroutineScope): Boolean {
-        if (ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.RECORD_AUDIO
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return false
         }
-
         if (_estEnEcoute.value) return true
 
-        val minBufferSize = AudioRecord.getMinBufferSize(
-            SAMPLE_RATE,
-            CHANNEL_CONFIG,
-            AUDIO_FORMAT
-        )
+        val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
         val bufferSize = maxOf(minBufferSize, SAMPLE_RATE * 2)
 
         val record = AudioRecord(
@@ -77,8 +67,7 @@ class AudioRecorder(private val context: Context) {
             while (isActive && _estEnEcoute.value) {
                 val readCount = record.read(buffer, 0, buffer.size)
                 if (readCount > 0) {
-                    val db = calculerVolumeDb(buffer, readCount)
-                    _volumeDb.value = db
+                    _volumeDb.value = calculerVolumeDb(buffer, readCount)
                 }
             }
         }
@@ -91,8 +80,7 @@ class AudioRecorder(private val context: Context) {
         recordingJob = null
         try {
             audioRecord?.stop()
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         audioRecord?.release()
         audioRecord = null
         _volumeDb.value = 0f
@@ -104,12 +92,8 @@ class AudioRecorder(private val context: Context) {
             val sample = buffer[i].toDouble()
             sumSquare += sample * sample
         }
-        val meanSquare = sumSquare / readCount
-        val rms = sqrt(meanSquare)
-
+        val rms = sqrt(sumSquare / readCount)
         if (rms <= 0.0) return 0f
-        val db = 20 * log10(rms)
-        // Échelle relative de 0 à 90 dB
-        return (db - 10).toFloat().coerceIn(0f, 90f)
+        return (20 * log10(rms) - 10).toFloat().coerceIn(0f, 90f)
     }
 }
