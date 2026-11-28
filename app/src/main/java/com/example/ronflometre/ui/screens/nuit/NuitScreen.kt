@@ -77,13 +77,16 @@ fun NuitScreen(
 
     var aDejaDemande by remember { mutableStateOf(false) }
 
+    val volumeDb by viewModel.volumeDb.collectAsState()
+    val estEnEcoute by viewModel.estEnEcoute.collectAsState()
+
     val launcherPermissions = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { resultats ->
         aDejaDemande = true
         val microAccordee = resultats[Manifest.permission.RECORD_AUDIO] ?: aLaPermission
         aLaPermission = microAccordee
-        if (microAccordee) {
+        if (microAccordee && !estEnEcoute) {
             viewModel.demarrerEcoute()
         }
     }
@@ -96,7 +99,7 @@ fun NuitScreen(
         launcherPermissions.launch(permissions.toTypedArray())
     }
 
-    // Détecte automatiquement quand l'utilisateur revient des Paramètres Android
+    // Détecte le retour des Paramètres Android si l'utilisateur vient d'accorder la permission
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -105,8 +108,9 @@ fun NuitScreen(
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
 
+                val etaitSansPermission = !aLaPermission
                 aLaPermission = estAccordee
-                if (estAccordee) {
+                if (estAccordee && etaitSansPermission && !estEnEcoute) {
                     viewModel.demarrerEcoute()
                 }
             }
@@ -117,21 +121,26 @@ fun NuitScreen(
         }
     }
 
-    // À l'ouverture : demande initiale de permission et démarrage du service d'écoute
+    // À l'ouverture : si la permission est présente, démarre l'écoute (si pas déjà en cours)
     LaunchedEffect(Unit) {
         if (aLaPermission) {
-            viewModel.demarrerEcoute()
+            if (!estEnEcoute) {
+                viewModel.demarrerEcoute()
+            }
         } else {
             demanderPermissions()
         }
     }
 
-    val volumeDb by viewModel.volumeDb.collectAsState()
-    val estEnEcoute by viewModel.estEnEcoute.collectAsState()
+    // Si le service s'arrête (par exemple depuis le bouton Arrêter de la notification), navigue vers le Journal
+    LaunchedEffect(estEnEcoute) {
+        if (!estEnEcoute && aLaPermission) {
+            onArreter()
+        }
+    }
 
     fun demanderOuOuvrirParametres() {
         if (aDejaDemande && !aLaPermission) {
-            // Si la permission a déjà été refusée une fois, on redirige vers les paramètres de l'application
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", context.packageName, null)
             }
