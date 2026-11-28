@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -23,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ronflometre.data.Evenement
@@ -31,33 +29,10 @@ import com.example.ronflometre.data.Nuit
 import com.example.ronflometre.ui.components.CercleQualite
 import com.example.ronflometre.ui.components.CourbeNuit
 import com.example.ronflometre.ui.theme.RonflometreTheme
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-
-//petites fonctions pour afficher les heures et les durées
-
-private val formatHeure = DateTimeFormatter.ofPattern("HH:mm")
-private val formatDate = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.FRENCH)
-
-private fun heure(millis: Long): String =
-    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatHeure)
-
-private fun date(millis: Long): String =
-    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(formatDate)
-
-
-private fun duree(millis: Long): String {
-    val secondes = millis / 1000
-    val h = secondes / 3600
-    val min = (secondes % 3600) / 60
-    return when {
-        h > 0 -> "$h h ${"%02d".format(min)} min"
-        min > 0 -> "$min min"
-        else -> "$secondes s"
-    }
-}
+import com.example.ronflometre.ui.components.CarteBilan
+import com.example.ronflometre.ui.date
+import com.example.ronflometre.ui.duree
+import com.example.ronflometre.ui.heure
 
 // stateful
 @Composable
@@ -157,17 +132,6 @@ private fun AucuneNuit(onCreerDemo: () -> Unit) {
         Spacer(Modifier.height(24.dp))
         // pour tester sans micro
         Button(onClick = onCreerDemo) { Text("Créer une nuit de démo") }
-    }
-}
-
-// une carte du bilan : un titre et une valeur
-@Composable
-private fun CarteBilan(titre: String, valeur: String, modifier: Modifier = Modifier) {
-    Card(modifier = modifier) {
-        Column(Modifier.padding(16.dp)) {
-            Text(titre, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(valeur, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        }
     }
 }
 
