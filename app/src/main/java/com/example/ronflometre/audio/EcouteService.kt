@@ -92,7 +92,7 @@ class EcouteService : Service() {
         if (_estEnService.value) return
 
         // Maintien du processeur en éveil partiel pendant toute la nuit (Doze Mode)
-        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Ronflometre::EcouteWakeLock").apply {
             acquire(10 * 60 * 60 * 1000L)
         }
@@ -184,14 +184,12 @@ class EcouteService : Service() {
     }
 
     private fun creerCanalNotification() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val canal = NotificationChannel(
-                CHANNEL_ID,
-                "Écoute de la nuit",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            getSystemService(NotificationManager::class.java)?.createNotificationChannel(canal)
-        }
+        val canal = NotificationChannel(
+            CHANNEL_ID,
+            "Écoute de la nuit",
+            NotificationManager.IMPORTANCE_LOW
+        )
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(canal)
     }
 
     private fun creerNotification(): Notification {
