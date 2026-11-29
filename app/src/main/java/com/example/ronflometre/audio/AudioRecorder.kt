@@ -36,7 +36,10 @@ class AudioRecorder(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun demarrer(scope: CoroutineScope): Boolean {
+    fun demarrer(
+        scope: CoroutineScope,
+        onFrameAudio: ((buffer: ShortArray, readCount: Int, volumeDb: Float) -> Unit)? = null
+    ): Boolean {
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return false
         }
@@ -67,7 +70,9 @@ class AudioRecorder(private val context: Context) {
             while (isActive && _estEnEcoute.value) {
                 val readCount = record.read(buffer, 0, buffer.size)
                 if (readCount > 0) {
-                    _volumeDb.value = calculerVolumeDb(buffer, readCount)
+                    val db = calculerVolumeDb(buffer, readCount)
+                    _volumeDb.value = db
+                    onFrameAudio?.invoke(buffer, readCount, db)
                 }
             }
         }

@@ -17,9 +17,9 @@ class NuitRepository(context: Context) {
         dao.terminerNuit(nuitId, System.currentTimeMillis())
 
     // un son détecté pendant la nuit
-    suspend fun ajouterEvenement(nuitId: Long, dureeMs: Long, volumeDb: Float, type: String) =
+    suspend fun ajouterEvenement(nuitId: Long, dureeMs: Long, volumeDb: Float, type: String, fichierAudio: String? = null) =
         dao.insererEvenement(
-            Evenement(nuitId = nuitId, heure = System.currentTimeMillis(), dureeMs = dureeMs, volumeDb = volumeDb, type = type)
+            Evenement(nuitId = nuitId, heure = System.currentTimeMillis(), dureeMs = dureeMs, volumeDb = volumeDb, type = type, fichierAudio = fichierAudio)
         )
 
     fun derniereNuit(): Flow<Nuit?> = dao.derniereNuit()
