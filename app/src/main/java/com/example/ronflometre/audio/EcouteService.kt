@@ -1,5 +1,6 @@
 package com.example.ronflometre.audio
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.ronflometre.MainActivity
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 
 // Service d'arrière-plan (Foreground Service) pour l'écoute continue du micro
 class EcouteService : Service() {
@@ -32,9 +35,11 @@ class EcouteService : Service() {
     private lateinit var repository: NuitRepository
     private lateinit var audioRecorder: AudioRecorder
 
+    private var wakeLock: PowerManager.WakeLock? = null
     private var nuitId: Long? = null
     private var debutSonFort: Long? = null
     private var maxVolumeSonFort: Float = 0f
+    private val tamponAudioRonflement = ArrayList<Short>()
 
     companion object {
         const val CHANNEL_ID = "ronflometre_channel"
@@ -77,14 +82,20 @@ class EcouteService : Service() {
         return START_NOT_STICKY
     }
 
-    // Arrêt automatique lorsque l'application est fermée depuis le gestionnaire des tâches
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         arreterService()
     }
 
+    @SuppressLint("WakelockTimeout")
     private fun demarrerEcouteForeground() {
         if (_estEnService.value) return
+
+        // Maintien du processeur en éveil partiel pendant toute la nuit (Doze Mode)
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Ronflometre::EcouteWakeLock").apply {
+            acquire(10 * 60 * 60 * 1000L)
+        }
 
         val notification = creerNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -97,15 +108,16 @@ class EcouteService : Service() {
 
         serviceScope.launch {
             nuitId = repository.commencerNuit()
-            audioRecorder.demarrer(serviceScope)
-            audioRecorder.volumeDb.collect { db ->
+            audioRecorder.demarrer(serviceScope) { buffer, readCount, db ->
                 _volumeDb.value = db
-                analyserVolume(db)
+                serviceScope.launch {
+                    analyserVolumeEtTampon(buffer, readCount, db)
+                }
             }
         }
     }
 
-    private suspend fun analyserVolume(volumeDb: Float) {
+    private suspend fun analyserVolumeEtTampon(buffer: ShortArray, readCount: Int, volumeDb: Float) {
         val idNuit = nuitId ?: return
         val maintenant = System.currentTimeMillis()
 
@@ -113,18 +125,42 @@ class EcouteService : Service() {
             if (debutSonFort == null) {
                 debutSonFort = maintenant
                 maxVolumeSonFort = volumeDb
+                tamponAudioRonflement.clear()
             } else if (volumeDb > maxVolumeSonFort) {
                 maxVolumeSonFort = volumeDb
+            }
+
+            // Accumuler les échantillons PCM réels du son
+            for (i in 0 until readCount) {
+                tamponAudioRonflement.add(buffer[i])
             }
         } else {
             debutSonFort?.let { debut ->
                 val dureeMs = maintenant - debut
                 if (dureeMs >= 1000L) {
-                    val type = if (maxVolumeSonFort > 55f) Evenement.RONFLEMENT else Evenement.BRUIT
-                    repository.ajouterEvenement(idNuit, dureeMs, maxVolumeSonFort, type)
+                    val estRonflement = maxVolumeSonFort > 55f
+                    val type = if (estRonflement) Evenement.RONFLEMENT else Evenement.BRUIT
+
+                    var cheminFichierWav: String? = null
+                    if (estRonflement && tamponAudioRonflement.isNotEmpty()) {
+                        val dossierSons = File(filesDir, "sons").apply { mkdirs() }
+                        val fichierWav = File(dossierSons, "ronflement_${maintenant}.wav")
+
+                        val pcmArray = ShortArray(tamponAudioRonflement.size)
+                        for (i in tamponAudioRonflement.indices) {
+                            pcmArray[i] = tamponAudioRonflement[i]
+                        }
+
+                        if (AudioWavWriter.sauvegarderExtraitWav(fichierWav, pcmArray, pcmArray.size)) {
+                            cheminFichierWav = fichierWav.absolutePath
+                        }
+                    }
+
+                    repository.ajouterEvenement(idNuit, dureeMs, maxVolumeSonFort, type, cheminFichierWav)
                 }
                 debutSonFort = null
                 maxVolumeSonFort = 0f
+                tamponAudioRonflement.clear()
             }
         }
     }
@@ -133,6 +169,11 @@ class EcouteService : Service() {
         audioRecorder.arreter()
         _volumeDb.value = 0f
         _estEnService.value = false
+
+        wakeLock?.let {
+            if (it.isHeld) it.release()
+        }
+        wakeLock = null
 
         serviceScope.launch {
             nuitId?.let { repository.terminerNuit(it) }
@@ -181,6 +222,10 @@ class EcouteService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         audioRecorder.arreter()
+        wakeLock?.let {
+            if (it.isHeld) it.release()
+        }
+        wakeLock = null
         _estEnService.value = false
         serviceScope.cancel()
     }
