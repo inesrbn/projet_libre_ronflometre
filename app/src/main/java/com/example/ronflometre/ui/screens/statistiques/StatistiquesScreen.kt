@@ -27,6 +27,7 @@ import com.example.ronflometre.ui.duree
 import com.example.ronflometre.ui.heureDepuisMinutes
 import com.example.ronflometre.ui.jour
 import com.example.ronflometre.ui.theme.RonflometreTheme
+import com.example.ronflometre.ui.components.GraphiqueRonflement
 
 // stateful : récupère l'état du ViewModel
 @Composable
@@ -73,6 +74,22 @@ fun StatistiquesContenu(uiState: StatistiquesUiState) {
                         GraphiqueQualite(
                             qualites = dernieres.map { it.qualite },
                             etiquettes = dernieres.map { jour(it.debut) }
+                        )
+                    }
+                }
+                item {
+                    Column {
+                        Text("Ronflement des dernières nuits", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "en minutes, sous chaque date",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        GraphiqueRonflement(
+                            minutes = dernieres.map { it.ronflementMs / 60_000f },
+                            // la date et, en dessous, le nombre de minutes
+                            etiquettes = dernieres.map { "${jour(it.debut)}\n${it.ronflementMs / 60_000} min" }
                         )
                     }
                 }
