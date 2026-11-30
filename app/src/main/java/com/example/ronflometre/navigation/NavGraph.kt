@@ -7,7 +7,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.example.ronflometre.ui.screens.journal.JournalScreen
 import com.example.ronflometre.ui.screens.nuit.NuitScreen
-import com.example.ronflometre.ui.screens.ProfilScreen
+import com.example.ronflometre.ui.screens.profil.ProfilScreen
 import com.example.ronflometre.ui.screens.statistiques.StatistiquesScreen
 import com.example.ronflometre.ui.screens.sommeil.SommeilScreen
 
