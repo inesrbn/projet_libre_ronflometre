@@ -84,7 +84,7 @@ fun JournalContenu(uiState: JournalUiState, onCreerDemo: () -> Unit) {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CarteBilan("Taux", "%.1f / h".format(uiState.tauxParHeure), Modifier.weight(1f))
+                    CarteBilan("Ronflements / heure", "%.1f".format(uiState.tauxParHeure), Modifier.weight(1f))
                     CarteBilan("Sons détectés", "${uiState.evenements.size}", Modifier.weight(1f))
                 }
             }
