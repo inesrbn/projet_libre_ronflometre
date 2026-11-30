@@ -52,7 +52,7 @@ fun CourbeNuit(
                 // position horizontale : où se trouve ce son entre le début et la fin de la nuit (0 à 1)
                 val position = ((evt.heure - debut).toFloat() / dureeNuit).coerceIn(0f, 1f)
                 val x = position * size.width
-                // hauteur : volume de 0 à 90 dB → 0 à toute la hauteur
+                // hauteur : volume de 0 à 90 dB -> 0 à toute la hauteur
                 val hauteur = (evt.volumeDb / 90f).coerceIn(0.05f, 1f) * bas
                 drawLine(
                     color = if (evt.type == Evenement.RONFLEMENT) couleurRonflement else couleurBruit,

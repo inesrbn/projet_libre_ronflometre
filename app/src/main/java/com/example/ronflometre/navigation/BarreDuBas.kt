@@ -38,13 +38,22 @@ fun BarreDuBas(navController: NavHostController) {
             NavigationBarItem(
                 selected = routeActuelle == onglet.route,
                 onClick = {
-                    navController.navigate(onglet.route) {
-                        // on revient au premier écran au lieu d'empiler les onglets
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+                    if (routeActuelle != onglet.route) {
+                        if (onglet.route == Routes.SOMMEIL) {
+                            // Pour l'onglet Sommeil, on dépile proprement jusqu'à l'écran initial Sommeil
+                            val reussi = navController.popBackStack(Routes.SOMMEIL, false)
+                            if (!reussi) {
+                                navController.navigate(Routes.SOMMEIL)
+                            }
+                        } else {
+                            navController.navigate(onglet.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         }
-                        launchSingleTop = true   // pas de deuxième copie si on est déjà dessus
-                        restoreState = true      // on retrouve l'onglet comme on l'avait laissé
                     }
                 },
                 icon = { Icon(onglet.icone, contentDescription = onglet.titre) },

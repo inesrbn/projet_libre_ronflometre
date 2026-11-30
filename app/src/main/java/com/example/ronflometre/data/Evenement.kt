@@ -23,7 +23,8 @@ data class Evenement(
     val heure: Long,          // moment du son
     val dureeMs: Long,        // durée du son
     val volumeDb: Float,      // volume en décibels
-    val type: String          // "RONFLEMENT" ou "BRUIT"
+    val type: String,         // "RONFLEMENT" ou "BRUIT"
+    val fichierAudio: String? = null // chemin du fichier audio (.wav) s'il s'agit d'un extrait conservé
 ) {
     companion object {
         const val RONFLEMENT = "RONFLEMENT"

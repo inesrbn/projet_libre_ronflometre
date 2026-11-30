@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,15 +55,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.ronflometre.ui.screens.sommeil.ModeAlarme
 import com.example.ronflometre.ui.theme.RonflometreTheme
 
 // Écran de la nuit en cours avec écoute du micro et volume en direct
 @Composable
 fun NuitScreen(
-    heure: Int,
-    minute: Int,
-    mode: ModeAlarme,
     onArreter: () -> Unit,
     viewModel: NuitViewModel = viewModel()
 ) {
@@ -80,17 +77,29 @@ fun NuitScreen(
 
     var aDejaDemande by remember { mutableStateOf(false) }
 
-    val launcherPermission = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { estAccordee ->
+    val volumeDb by viewModel.volumeDb.collectAsState()
+    val estEnEcoute by viewModel.estEnEcoute.collectAsState()
+
+    val launcherPermissions = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { resultats ->
         aDejaDemande = true
-        aLaPermission = estAccordee
-        if (estAccordee) {
+        val microAccordee = resultats[Manifest.permission.RECORD_AUDIO] ?: aLaPermission
+        aLaPermission = microAccordee
+        if (microAccordee && !estEnEcoute) {
             viewModel.demarrerEcoute()
         }
     }
 
-    // Détecte automatiquement quand l'utilisateur revient des Paramètres Android
+    fun demanderPermissions() {
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        launcherPermissions.launch(permissions.toTypedArray())
+    }
+
+    // Détecte le retour des Paramètres Android si l'utilisateur vient d'accorder la permission
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -99,8 +108,9 @@ fun NuitScreen(
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
 
+                val etaitSansPermission = !aLaPermission
                 aLaPermission = estAccordee
-                if (estAccordee) {
+                if (estAccordee && etaitSansPermission && !estEnEcoute) {
                     viewModel.demarrerEcoute()
                 }
             }
@@ -111,35 +121,36 @@ fun NuitScreen(
         }
     }
 
-    // À l'ouverture : création de la nuit dans Room + demande initiale de permission
+    // À l'ouverture : si la permission est présente, démarre l'écoute (si pas déjà en cours)
     LaunchedEffect(Unit) {
-        viewModel.commencer(heure, minute, mode)
         if (aLaPermission) {
-            viewModel.demarrerEcoute()
+            if (!estEnEcoute) {
+                viewModel.demarrerEcoute()
+            }
         } else {
-            launcherPermission.launch(Manifest.permission.RECORD_AUDIO)
+            demanderPermissions()
         }
     }
 
-    val volumeDb by viewModel.volumeDb.collectAsState()
-    val estEnEcoute by viewModel.estEnEcoute.collectAsState()
+    // Si le service s'arrête (par exemple depuis le bouton Arrêter de la notification), navigue vers le Journal
+    LaunchedEffect(estEnEcoute) {
+        if (!estEnEcoute && aLaPermission) {
+            onArreter()
+        }
+    }
 
     fun demanderOuOuvrirParametres() {
         if (aDejaDemande && !aLaPermission) {
-            // Si la permission a déjà été refusée une fois, on redirige vers les paramètres de l'application
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", context.packageName, null)
             }
             context.startActivity(intent)
         } else {
-            launcherPermission.launch(Manifest.permission.RECORD_AUDIO)
+            demanderPermissions()
         }
     }
 
     NuitContenu(
-        heure = heure,
-        minute = minute,
-        mode = mode,
         aLaPermission = aLaPermission,
         estEnEcoute = estEnEcoute,
         volumeDb = volumeDb,
@@ -150,21 +161,12 @@ fun NuitScreen(
 
 @Composable
 fun NuitContenu(
-    heure: Int,
-    minute: Int,
-    mode: ModeAlarme,
     aLaPermission: Boolean,
     estEnEcoute: Boolean,
     volumeDb: Float,
     onDemanderPermission: () -> Unit,
     onArreter: () -> Unit
 ) {
-    val heureTexte = "%02d:%02d".format(heure, minute)
-    val texteAlarme = when (mode) {
-        ModeAlarme.FENETRE -> "Réveil autour de $heureTexte"
-        ModeAlarme.FIXE -> "Alarme à $heureTexte"
-        ModeAlarme.AUCUNE -> "Pas d'alarme"
-    }
 
     val progressionCible = (volumeDb / 90f).coerceIn(0f, 1f)
     val progressionAnimee by animateFloatAsState(
@@ -196,12 +198,6 @@ fun NuitContenu(
                 text = "Bonne nuit",
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = texteAlarme,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -336,9 +332,6 @@ fun NuitContenu(
 fun NuitScreenPreview() {
     RonflometreTheme {
         NuitContenu(
-            heure = 7,
-            minute = 30,
-            mode = ModeAlarme.FIXE,
             aLaPermission = true,
             estEnEcoute = true,
             volumeDb = 45f,
