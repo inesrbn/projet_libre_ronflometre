@@ -132,9 +132,12 @@ fun NuitScreen(
         }
     }
 
-    // Si le service s'arrête (par exemple depuis le bouton Arrêter de la notification), navigue vers le Journal
+    // Ne redirige vers le Journal que si l'écoute avait réellement démarré puis s'est arrêtée (ex: via la notification)
+    var etaitEnEcoute by remember { mutableStateOf(false) }
     LaunchedEffect(estEnEcoute) {
-        if (!estEnEcoute && aLaPermission) {
+        if (estEnEcoute) {
+            etaitEnEcoute = true
+        } else if (etaitEnEcoute && aLaPermission) {
             onArreter()
         }
     }
