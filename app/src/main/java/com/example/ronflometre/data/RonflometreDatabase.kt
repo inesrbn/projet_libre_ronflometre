@@ -6,7 +6,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 // La base de données de l'appli
-@Database(entities = [Nuit::class, Evenement::class], version = 2, exportSchema = false)
+@Database(entities = [Nuit::class, Evenement::class], version = 3, exportSchema = false)
 abstract class RonflometreDatabase : RoomDatabase() {
 
     abstract fun nuitDao(): NuitDao
