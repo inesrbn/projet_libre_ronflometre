@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Arrangement
 import com.example.ronflometre.data.Evenement
 import com.example.ronflometre.ui.theme.RonflometreTheme
+import androidx.compose.ui.platform.testTag
 
 // Courbe de la nuit : l'axe horizontal = le temps (du coucher au réveil),
 // chaque son est un trait vertical placé à son heure, sa hauteur = son volume
@@ -35,7 +36,7 @@ fun CourbeNuit(
     val dureeNuit = (fin - debut).coerceAtLeast(1L)   // évite une division par 0
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(140.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(140.dp).testTag("courbeNuit")) {
             // size.width et size.height = taille de la zone de dessin en pixels
             val bas = size.height
 
