@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Ronflometre</string>
+    <string name="widget_description">Qualité de votre dernière nuit</string>
 </resources>

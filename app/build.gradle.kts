@@ -61,4 +61,6 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    // Glance : widget pour l'écran d'accueil
+    implementation(libs.androidx.glance.appwidget)
 }

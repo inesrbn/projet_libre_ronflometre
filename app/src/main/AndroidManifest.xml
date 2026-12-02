@@ -23,6 +23,18 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Widget de l'écran d'accueil (Glance) -->
+        <receiver
+            android:name=".widget.RonflometreWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/ronflometre_widget_info" />
+        </receiver>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

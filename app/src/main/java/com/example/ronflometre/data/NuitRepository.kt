@@ -3,8 +3,10 @@ package com.example.ronflometre.data
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import kotlin.random.Random
+import androidx.glance.appwidget.updateAll
+import com.example.ronflometre.widget.RonflometreWidget
 
-class NuitRepository(context: Context) {
+class NuitRepository(private val context: Context) {
 
     private val dao = RonflometreDatabase.getInstance(context).nuitDao()
 
@@ -13,8 +15,10 @@ class NuitRepository(context: Context) {
         dao.insererNuit(Nuit(debut = System.currentTimeMillis()))
 
     // Arrêter : enregistre l'heure de fin
-    suspend fun terminerNuit(nuitId: Long) =
+    suspend fun terminerNuit(nuitId: Long) {
         dao.terminerNuit(nuitId, System.currentTimeMillis())
+        mettreAJourWidget()
+    }
 
     // un son détecté pendant la nuit
     suspend fun ajouterEvenement(nuitId: Long, dureeMs: Long, volumeDb: Float, type: String, fichierAudio: String? = null) =
@@ -28,8 +32,10 @@ class NuitRepository(context: Context) {
 
     fun tousLesEvenements(): Flow<List<Evenement>> = dao.tousLesEvenements()
 
-    suspend fun supprimerToutesLesNuits() = dao.supprimerToutesLesNuits()
-
+    suspend fun supprimerToutesLesNuits() {
+        dao.supprimerToutesLesNuits()
+        mettreAJourWidget()
+    }
     // Pour tester le Journal sans micro : une fausse nuit de 23 h 30 à 7 h 00 avec des sons inventés
     suspend fun creerNuitDeDemo() {
         val maintenant = System.currentTimeMillis()
@@ -48,5 +54,11 @@ class NuitRepository(context: Context) {
         }
         dao.insererEvenements(evenements)
         dao.terminerNuit(nuitId, fin)
+        mettreAJourWidget()
+    }
+
+    // redessine le widget de l'écran d'accueil avec les nouvelles données
+    private suspend fun mettreAJourWidget() {
+        RonflometreWidget().updateAll(context.applicationContext)
     }
 }
