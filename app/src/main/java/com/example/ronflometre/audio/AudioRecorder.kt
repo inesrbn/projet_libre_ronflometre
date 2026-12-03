@@ -91,7 +91,7 @@ class AudioRecorder(private val context: Context) {
         _volumeDb.value = 0f
     }
 
-    private fun calculerVolumeDb(buffer: ShortArray, readCount: Int): Float {
+    internal fun calculerVolumeDb(buffer: ShortArray, readCount: Int): Float {
         var sumSquare = 0.0
         for (i in 0 until readCount) {
             val sample = buffer[i].toDouble()
