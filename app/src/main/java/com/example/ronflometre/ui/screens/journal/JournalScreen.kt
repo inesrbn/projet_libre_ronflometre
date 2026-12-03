@@ -1,7 +1,9 @@
 package com.example.ronflometre.ui.screens.journal
 
 import android.media.MediaPlayer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -31,9 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ronflometre.data.Evenement
 import com.example.ronflometre.data.Nuit
@@ -58,37 +66,46 @@ fun JournalScreen(viewModel: JournalViewModel = viewModel()) {
 fun JournalContenu(uiState: JournalUiState, onCreerDemo: () -> Unit) {
     val nuit = uiState.nuit
 
-    // Lecteur audio partagé pour réécouter les extraits .wav du tableau
-    var cheminEnLecture by remember { mutableStateOf<String?>(null) }
-    val mediaPlayer = remember { MediaPlayer() }
+    // Index unique de la ligne en cours de lecture (-1 = aucune)
+    var indexEnLecture by remember { mutableStateOf(-1) }
+    var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            try {
-                if (mediaPlayer.isPlaying) mediaPlayer.stop()
-                mediaPlayer.release()
-            } catch (_: Exception) {}
+    fun arreterLecture() {
+        try {
+            mediaPlayer?.apply {
+                if (isPlaying) stop()
+                release()
+            }
+        } catch (_: Exception) {
+        } finally {
+            mediaPlayer = null
+            indexEnLecture = -1
         }
     }
 
-    fun basculerLectureAudio(chemin: String) {
+    DisposableEffect(Unit) {
+        onDispose { arreterLecture() }
+    }
+
+    fun basculerLectureAudio(indexLigne: Int, chemin: String) {
+        if (indexEnLecture == indexLigne) {
+            arreterLecture()
+            return
+        }
+        arreterLecture()
         try {
-            if (cheminEnLecture == chemin) {
-                if (mediaPlayer.isPlaying) mediaPlayer.stop()
-                mediaPlayer.reset()
-                cheminEnLecture = null
-            } else {
-                mediaPlayer.reset()
-                mediaPlayer.setDataSource(chemin)
-                mediaPlayer.setOnCompletionListener {
-                    cheminEnLecture = null
+            val mp = MediaPlayer().apply {
+                setDataSource(chemin)
+                setOnCompletionListener {
+                    arreterLecture()
                 }
-                mediaPlayer.prepare()
-                mediaPlayer.start()
-                cheminEnLecture = chemin
+                prepare()
+                start()
             }
+            mediaPlayer = mp
+            indexEnLecture = indexLigne
         } catch (_: Exception) {
-            cheminEnLecture = null
+            arreterLecture()
         }
     }
 
@@ -102,7 +119,9 @@ fun JournalContenu(uiState: JournalUiState, onCreerDemo: () -> Unit) {
         nuit == null -> AucuneNuit(onCreerDemo)
 
         else -> LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // en-tête : date de la nuit
@@ -148,7 +167,7 @@ fun JournalContenu(uiState: JournalUiState, onCreerDemo: () -> Unit) {
                     heureFin = nuit.fin?.let { heure(it) } ?: ""
                 )
             }
-            // la liste horodatée avec extraits réécoutables
+            // titre du tableau
             item {
                 Spacer(Modifier.height(8.dp))
                 Text("Sons de la nuit", style = MaterialTheme.typography.titleMedium)
@@ -156,15 +175,23 @@ fun JournalContenu(uiState: JournalUiState, onCreerDemo: () -> Unit) {
             if (uiState.evenements.isEmpty()) {
                 item { Text("Aucun son détecté cette nuit.") }
             } else {
-                items(uiState.evenements, key = { it.id }) { evt ->
+                // en-tête du tableau avec 4 colonnes espacées à distance égale
+                item {
+                    EnteteTableauEvenements()
+                    HorizontalDivider(thickness = 1.5.dp)
+                }
+                itemsIndexed(
+                    items = uiState.evenements,
+                    key = { index, evt -> "${evt.id}_${evt.heure}_$index" }
+                ) { index, evt ->
                     val chemin = evt.fichierAudio
                     val fichierExiste = !chemin.isNullOrBlank() && File(chemin).exists()
                     LigneEvenement(
                         evt = evt,
                         aUnExtraitAudio = fichierExiste,
-                        estEnLecture = (chemin != null && cheminEnLecture == chemin),
+                        estEnLecture = (indexEnLecture == index),
                         onCliquerLecture = {
-                            if (chemin != null) basculerLectureAudio(chemin)
+                            if (chemin != null) basculerLectureAudio(index, chemin)
                         }
                     )
                     HorizontalDivider()
@@ -178,7 +205,9 @@ fun JournalContenu(uiState: JournalUiState, onCreerDemo: () -> Unit) {
 @Composable
 private fun AucuneNuit(onCreerDemo: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -190,7 +219,56 @@ private fun AucuneNuit(onCreerDemo: () -> Unit) {
     }
 }
 
-// une ligne de la liste avec catégorie précise et bouton Play pour l'extrait audio
+// en-tête avec 4 colonnes de largeur strictement égale
+@Composable
+private fun EnteteTableauEvenements() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+            )
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "Heure",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "Type",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "Durée",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "Volume",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(36.dp))
+    }
+}
+
+// une ligne du tableau avec les 4 colonnes espacées à distance égale + bouton Play
 @Composable
 private fun LigneEvenement(
     evt: Evenement,
@@ -198,56 +276,89 @@ private fun LigneEvenement(
     estEnLecture: Boolean,
     onCliquerLecture: () -> Unit
 ) {
-    val libelle = when (evt.type) {
-        Evenement.RONFLEMENT -> "Ronflement"
-        Evenement.TOUX -> "Toux"
-        Evenement.VOITURE -> "Voiture"
-        else -> "Bruit"
+    val typeNormalise = evt.type.trim().lowercase()
+    val nomFichier = evt.fichierAudio?.lowercase().orEmpty()
+
+    val libelle = when {
+        "ronflement" in typeNormalise || "ronflement" in nomFichier -> "Ronflement"
+        "toux" in typeNormalise || "toux" in nomFichier -> "Toux"
+        "voiture" in typeNormalise || "voiture" in nomFichier -> "Voiture"
+        else -> "Ronflement"
     }
 
     val couleurType = when (libelle) {
         "Ronflement" -> MaterialTheme.colorScheme.primary
         "Toux" -> MaterialTheme.colorScheme.error
         "Voiture" -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.primary
     }
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // Colonne 1 : Heure (25 %)
         Text(
             text = heure(evt.heure),
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(0.22f)
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
         )
+        // Colonne 2 : Étiquette / Type (25 %)
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = libelle,
+                fontSize = 11.sp,
+                color = couleurType,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(couleurType.copy(alpha = 0.12f))
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            )
+        }
+        // Colonne 3 : Durée en ms (25 %)
         Text(
-            text = libelle,
-            color = couleurType,
-            fontWeight = if (libelle != "Bruit") FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier.weight(0.30f)
+            text = "${evt.dureeMs} ms",
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
         )
-        Text(
-            text = duree(evt.dureeMs),
-            modifier = Modifier.weight(0.16f)
-        )
+        // Colonne 4 : Volume en dB (25 %)
         Text(
             text = "${evt.volumeDb.toInt()} dB",
-            modifier = Modifier.weight(0.18f)
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
         )
-        if (aUnExtraitAudio) {
-            IconButton(
-                onClick = onCliquerLecture,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = if (estEnLecture) Icons.Default.Stop else Icons.Default.PlayArrow,
-                    contentDescription = if (estEnLecture) "Arrêter l'extrait" else "Écouter l'extrait",
-                    tint = couleurType
-                )
+        // Action : Bouton Play/Stop
+        Box(
+            modifier = Modifier.width(36.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (aUnExtraitAudio) {
+                IconButton(
+                    onClick = onCliquerLecture,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = if (estEnLecture) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        contentDescription = if (estEnLecture) "Arrêter l'extrait" else "Écouter l'extrait",
+                        tint = couleurType
+                    )
+                }
             }
-        } else {
-            Spacer(modifier = Modifier.size(36.dp))
         }
     }
 }
