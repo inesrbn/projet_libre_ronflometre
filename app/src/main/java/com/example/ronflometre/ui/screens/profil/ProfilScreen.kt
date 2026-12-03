@@ -2,8 +2,6 @@ package com.example.ronflometre.ui.screens.profil
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,12 +17,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ronflometre.ui.components.CarteBilan
 import com.example.ronflometre.ui.duree
+import com.example.ronflometre.ui.screens.statistiques.ResumeNuit
 import com.example.ronflometre.ui.screens.statistiques.StatistiquesUiState
 import com.example.ronflometre.ui.screens.statistiques.StatistiquesViewModel
 import com.example.ronflometre.ui.theme.RonflometreTheme
@@ -45,34 +45,44 @@ fun ProfilContenu(uiState: StatistiquesUiState, onEffacer: () -> Unit) {
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("Profil", style = MaterialTheme.typography.headlineMedium)
 
-        CarteBilan("Nuits enregistrées", "${uiState.nombreNuits}", Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp), // marge à gauche et à droite
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // une carte par ligne, l'une sous l'autre
+            CarteBilan(
+                "Nuits enregistrées",
+                "${uiState.nombreNuits}",
+                Modifier.fillMaxWidth()
+            )
             CarteBilan(
                 "Qualité moyenne",
                 if (aDesNuits) "${uiState.qualiteMoyenne} %" else "–",
-                Modifier.weight(1f)
+                Modifier.fillMaxWidth()
             )
             CarteBilan(
                 "Durée moyenne",
                 if (aDesNuits) duree(uiState.dureeMoyenneMs) else "–",
-                Modifier.weight(1f)
+                Modifier.fillMaxWidth()
             )
-        }
 
-        // pousse le bouton tout en bas de l'écran
-        Spacer(Modifier.weight(1f))
-
-        OutlinedButton(
-            onClick = { confirmer = true },
-            enabled = aDesNuits,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
-        ) {
-            Text("Effacer mes nuits")
+            // le bouton, juste sous les cartes
+            OutlinedButton(
+                onClick = { confirmer = true },
+                enabled = aDesNuits,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Text("Effacer mes nuits")
+            }
         }
     }
 
@@ -95,10 +105,31 @@ fun ProfilContenu(uiState: StatistiquesUiState, onEffacer: () -> Unit) {
     }
 }
 
+// aperçu sans nuit
 @Preview(showBackground = true)
 @Composable
 fun ProfilPreview() {
     RonflometreTheme {
         ProfilContenu(uiState = StatistiquesUiState(chargement = false), onEffacer = {})
+    }
+}
+
+// aperçu avec 3 nuits
+@Preview(showBackground = true)
+@Composable
+fun ProfilAvecNuitsPreview() {
+    RonflometreTheme {
+        ProfilContenu(
+            uiState = StatistiquesUiState(
+                chargement = false,
+                nuits = listOf(90, 70, 80).map { q ->
+                    ResumeNuit(
+                        debut = 0L, dureeMs = 27_000_000L, ronflementMs = 0L,
+                        qualite = q, taux = 0.0, coucherMinutes = 23 * 60, reveilMinutes = 7 * 60
+                    )
+                }
+            ),
+            onEffacer = {}
+        )
     }
 }
