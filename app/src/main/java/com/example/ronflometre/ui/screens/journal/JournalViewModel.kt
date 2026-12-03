@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.ronflometre.data.Evenement
 import com.example.ronflometre.data.Nuit
 import com.example.ronflometre.data.NuitRepository
+import com.example.ronflometre.data.calculerQualite
+import com.example.ronflometre.data.calculerTaux
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -14,8 +16,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import com.example.ronflometre.data.calculerQualite
-import com.example.ronflometre.data.calculerTaux
 
 // Tout ce que l'écran Journal affiche
 data class JournalUiState(
@@ -32,11 +32,17 @@ data class JournalUiState(
     // temps total de ronflement
     val dureeRonflementMs: Long get() = ronflements.sumOf { it.dureeMs }
 
-    // qualité de la nuit en %
-    val qualite: Int get() = calculerQualite(dureeNuitMs, dureeRonflementMs)
+    // qualité de la nuit en % (adaptée aux tests courts < 15 min pour éviter un 0 % artificiel)
+    val qualite: Int
+        get() = if (dureeNuitMs < 15 * 60 * 1000L) {
+            if (ronflements.isEmpty()) 100 else 80
+        } else {
+            calculerQualite(dureeNuitMs, dureeRonflementMs)
+        }
 
-    // nombre de ronflements par heure de nuit
-    val tauxParHeure: Double get() = calculerTaux(dureeNuitMs, ronflements.size)
+    // nombre de ronflements par heure de nuit (plancher d'1h pour éviter les valeurs aberrantes sur les tests courts)
+    val tauxParHeure: Double
+        get() = calculerTaux(dureeNuitMs.coerceAtLeast(3_600_000L), ronflements.size)
 }
 
 class JournalViewModel(application: Application) : AndroidViewModel(application) {

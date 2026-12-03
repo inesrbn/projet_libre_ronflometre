@@ -1,7 +1,9 @@
 package com.example.ronflometre.analyse
 
 import org.jtransforms.fft.DoubleFFT_1D
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sqrt
 
 enum class TypeSonDetecte(val libelleJournal: String) {
@@ -20,7 +22,9 @@ data class ResultatAnalyse(
     val ratioMediums: Double,
     val facteurCrete: Double,
     val indiceModulation: Double,
-    val zcr: Double
+    val zcr: Double,
+    val centroideSpectralHz: Double,
+    val ratioActif: Double
 )
 
 class DetecteurRonflement(
@@ -29,12 +33,12 @@ class DetecteurRonflement(
 ) {
     fun analyserFenetre(fenetreAudio: ShortArray): ResultatAnalyse {
         if (fenetreAudio.isEmpty()) {
-            return ResultatAnalyse(TypeSonDetecte.BRUIT, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ResultatAnalyse(TypeSonDetecte.BRUIT, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         }
 
         val volumeRms = calculerRms(fenetreAudio)
         if (volumeRms < seuilVolumeRms) {
-            return ResultatAnalyse(TypeSonDetecte.BRUIT, false, volumeRms, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ResultatAnalyse(TypeSonDetecte.BRUIT, false, volumeRms, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         }
 
         var picMax = 0.0
@@ -44,29 +48,42 @@ class DetecteurRonflement(
         }
         val facteurCrete = picMax / volumeRms
 
-        val (ratioInfraGraves, ratioGravesGorge, ratioMediums) = calculerRatiosSpectraux(fenetreAudio)
-        val ratioGravesTotal = ratioInfraGraves + ratioGravesGorge
-        val indiceModulation = calculerModulationEnveloppe(fenetreAudio)
+        val analyseSpectrale = calculerAnalyseSpectrale(fenetreAudio)
+        val ratioGravesTotal = analyseSpectrale.ratioInfraGraves + analyseSpectrale.ratioGravesGorge
+        val enveloppe = calculerEnveloppeTemporelle(fenetreAudio)
         val zcr = calculerZeroCrossingRate(fenetreAudio)
         val dureeSecondes = fenetreAudio.size.toDouble() / frequenceEchantillonnage
 
         val typeDetecte = when {
-            // 1. TOUX : son court (< 1.8s), choc sec/explosif (crête >= 4.2), riche en médiums (> 35%) et souffle aigu (ZCR >= 0.08)
-            dureeSecondes <= 1.8 && facteurCrete >= 4.2 && ratioMediums >= 0.35 && zcr >= 0.08 -> {
+            // 1. TOUX : impulsion explosive courte (crête élevée >= 3.6), concentrée sur 1 à 2 pics brefs (ratioActif <= 0.50)
+            // et contenant un minimum d'énergie vocale/souffle (médiums >= 0.22 ou ZCR >= 0.065)
+            dureeSecondes <= 2.5 &&
+                    facteurCrete >= 3.6 &&
+                    enveloppe.ratioActif <= 0.50 &&
+                    enveloppe.nbPicsImpulsionnels in 1..2 &&
+                    (analyseSpectrale.ratioMediums >= 0.22 || zcr >= 0.065) -> {
                 TypeSonDetecte.TOUX
             }
 
-            // 2. VOITURE : grondement continu et lisse (modulation < 0.45), signal grave lent (ZCR < 0.075) et sans choc sec (crête < 3.6)
-            ratioGravesTotal >= 0.25 && indiceModulation < 0.55 && facteurCrete < 3.8 && zcr < 0.16 -> {
+            // 2. VOITURE : bruit continu et soutenu sur presque tout l'extrait (ratioActif >= 0.68),
+            // enveloppe lisse (modulation < 0.45), sans choc sec (crête < 3.2) et spectre grave/bas-médium
+            ratioGravesTotal >= 0.30 &&
+                    enveloppe.ratioActif >= 0.68 &&
+                    enveloppe.indiceModulation < 0.45 &&
+                    facteurCrete < 3.2 &&
+                    analyseSpectrale.centroideSpectralHz < 850.0 -> {
                 TypeSonDetecte.VOITURE
             }
 
-            // 3. RONFLEMENT : vibration grave (> 40%) avec modulation respiratoire (indiceModulation >= 0.45) ou harmoniques de gorge marquées
-            ratioGravesTotal >= 0.40 && (indiceModulation >= 0.45 || ratioGravesGorge >= 0.35) -> {
+            // 3. RONFLEMENT : vibration grave dominante (>= 0.42) avec modulation respiratoire marquée
+            // ou forte résonance de gorge, en excluant les chocs secs isolés
+            ratioGravesTotal >= 0.42 &&
+                    (enveloppe.indiceModulation >= 0.42 || analyseSpectrale.ratioGravesGorge >= 0.32) &&
+                    !(facteurCrete >= 4.2 && enveloppe.ratioActif < 0.35) -> {
                 TypeSonDetecte.RONFLEMENT
             }
 
-            // 4. Autre bruit ambiant
+            // 4. Autre bruit ambiant (voix, claquement, froissement)
             else -> TypeSonDetecte.BRUIT
         }
 
@@ -74,14 +91,29 @@ class DetecteurRonflement(
             typeSon = typeDetecte,
             estRonflementProbable = (typeDetecte == TypeSonDetecte.RONFLEMENT),
             volumeRms = volumeRms,
-            ratioInfraGraves = ratioInfraGraves,
-            ratioGravesGorge = ratioGravesGorge,
-            ratioMediums = ratioMediums,
+            ratioInfraGraves = analyseSpectrale.ratioInfraGraves,
+            ratioGravesGorge = analyseSpectrale.ratioGravesGorge,
+            ratioMediums = analyseSpectrale.ratioMediums,
             facteurCrete = facteurCrete,
-            indiceModulation = indiceModulation,
-            zcr = zcr
+            indiceModulation = enveloppe.indiceModulation,
+            zcr = zcr,
+            centroideSpectralHz = analyseSpectrale.centroideSpectralHz,
+            ratioActif = enveloppe.ratioActif
         )
     }
+
+    private data class ResultatSpectral(
+        val ratioInfraGraves: Double,
+        val ratioGravesGorge: Double,
+        val ratioMediums: Double,
+        val centroideSpectralHz: Double
+    )
+
+    private data class ResultatEnveloppe(
+        val indiceModulation: Double,
+        val ratioActif: Double,
+        val nbPicsImpulsionnels: Int
+    )
 
     private fun calculerRms(audio: ShortArray): Double {
         var sommeCarres = 0.0
@@ -92,11 +124,6 @@ class DetecteurRonflement(
         return sqrt(sommeCarres / audio.size)
     }
 
-    /**
-     * Taux de passage par zéro (Zero-Crossing Rate) :
-     * - Bas (< 0.07) pour un moteur de voiture (basses fréquences dominantes).
-     * - Élevé (> 0.08) pour une toux (air expulsé / friction haute fréquence).
-     */
     private fun calculerZeroCrossingRate(audio: ShortArray): Double {
         if (audio.size < 2) return 0.0
         var passages = 0
@@ -108,13 +135,21 @@ class DetecteurRonflement(
         return passages.toDouble() / (audio.size - 1)
     }
 
-    private fun calculerModulationEnveloppe(audio: ShortArray): Double {
-        val tailleBloc = (frequenceEchantillonnage * 0.1).toInt().coerceAtLeast(1)
+    /**
+     * Analyse l'évolution de l'énergie par tranches de 50 ms :
+     * - indiceModulation : régularité globale (bas = voiture, élevé = ronflement/toux)
+     * - ratioActif : proportion du temps où le son dépasse 45% de son pic (élevé = voiture, bas = toux)
+     * - nbPicsImpulsionnels : nombre de salves distinctes (1 à 2 = toux)
+     */
+    private fun calculerEnveloppeTemporelle(audio: ShortArray): ResultatEnveloppe {
+        val tailleBloc = (frequenceEchantillonnage * 0.05).toInt().coerceAtLeast(1) // 50 ms
         val nbBlocs = audio.size / tailleBloc
-        if (nbBlocs < 3) return 0.0
+        if (nbBlocs < 3) return ResultatEnveloppe(0.0, 1.0, 0)
 
         val energiesBlocs = DoubleArray(nbBlocs)
         var somme = 0.0
+        var maxBloc = 0.0
+
         for (b in 0 until nbBlocs) {
             var carres = 0.0
             val debut = b * tailleBloc
@@ -125,28 +160,51 @@ class DetecteurRonflement(
             val rmsBloc = sqrt(carres / tailleBloc)
             energiesBlocs[b] = rmsBloc
             somme += rmsBloc
+            if (rmsBloc > maxBloc) maxBloc = rmsBloc
         }
 
         val moyenne = somme / nbBlocs
-        if (moyenne <= 0.0) return 0.0
+        if (moyenne <= 0.0 || maxBloc <= 0.0) return ResultatEnveloppe(0.0, 0.0, 0)
 
         var variance = 0.0
+        var blocsActifs = 0
+        var nbPics = 0
+        var etaitEnPic = false
+        val seuilActivite = maxBloc * 0.45
+
         for (e in energiesBlocs) {
             val diff = e - moyenne
             variance += diff * diff
+
+            if (e >= seuilActivite) {
+                blocsActifs++
+                if (!etaitEnPic) {
+                    nbPics++
+                    etaitEnPic = true
+                }
+            } else {
+                etaitEnPic = false
+            }
         }
-        val ecartType = sqrt(variance / nbBlocs)
-        return ecartType / moyenne
+
+        val indiceModulation = sqrt(variance / nbBlocs) / moyenne
+        val ratioActif = blocsActifs.toDouble() / nbBlocs
+        return ResultatEnveloppe(indiceModulation, ratioActif, nbPics)
     }
 
-    private fun calculerRatiosSpectraux(audio: ShortArray): Triple<Double, Double, Double> {
+    private fun calculerAnalyseSpectrale(audio: ShortArray): ResultatSpectral {
         val n = audio.size
-        val donneesFft = DoubleArray(n) { i -> audio[i].toDouble() }
+        // Application d'une fenêtre de Hann pour éviter les fuites spectrales sur les bords
+        val donneesFft = DoubleArray(n) { i ->
+            val fenetreHann = 0.5 * (1.0 - cos(2.0 * PI * i / (n - 1).coerceAtLeast(1)))
+            audio[i].toDouble() * fenetreHann
+        }
 
         val fft = DoubleFFT_1D(n.toLong())
         fft.realForward(donneesFft)
 
         var energieUtileTotale = 0.0
+        var sommeFreqPonderee = 0.0
         var energieInfraGraves = 0.0  // 50 - 250 Hz (moteur / basses profondes)
         var energieGravesGorge = 0.0  // 250 - 750 Hz (vibration ronflement)
         var energieMediums = 0.0      // 750 - 3500 Hz (toux / voix)
@@ -161,6 +219,8 @@ class DetecteurRonflement(
             val energie = re * re + im * im
 
             energieUtileTotale += energie
+            sommeFreqPonderee += frequenceHz * energie
+
             when {
                 frequenceHz <= 250.0 -> energieInfraGraves += energie
                 frequenceHz <= 750.0 -> energieGravesGorge += energie
@@ -169,13 +229,14 @@ class DetecteurRonflement(
         }
 
         return if (energieUtileTotale > 0.0) {
-            Triple(
-                energieInfraGraves / energieUtileTotale,
-                energieGravesGorge / energieUtileTotale,
-                energieMediums / energieUtileTotale
+            ResultatSpectral(
+                ratioInfraGraves = energieInfraGraves / energieUtileTotale,
+                ratioGravesGorge = energieGravesGorge / energieUtileTotale,
+                ratioMediums = energieMediums / energieUtileTotale,
+                centroideSpectralHz = sommeFreqPonderee / energieUtileTotale
             )
         } else {
-            Triple(0.0, 0.0, 0.0)
+            ResultatSpectral(0.0, 0.0, 0.0, 0.0)
         }
     }
 }
