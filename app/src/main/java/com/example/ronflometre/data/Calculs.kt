@@ -1,17 +1,21 @@
 package com.example.ronflometre.data
 
-// Les calculs communs au Journal et aux Statistiques
+// Les calculs communs au Journal, aux Statistiques et au widget (écrits une seule fois)
 
-// qualité en % : 100 moins 2 points par minute de ronflement et par heure de nuit
+// Une nuit compte au moins pour 1 heure dans les calculs :
+// sinon un test de 2 minutes avec quelques secondes de ronflement donnerait 0 %
+private const val DUREE_MIN_CALCUL_MS = 3_600_000L
+
+// Qualité en % : 100 moins 2 points par minute de ronflement et par heure de nuit
+// ex. 30 min de ronflement sur 7 h 30 -> 100 - (30 / 7.5 * 2) = 92 %
 fun calculerQualite(dureeNuitMs: Long, dureeRonflementMs: Long): Int {
-    val heures = dureeNuitMs / 3_600_000.0
-    if (heures <= 0) return 100 // évite la division par 0
+    val heures = dureeNuitMs.coerceAtLeast(DUREE_MIN_CALCUL_MS) / 3_600_000.0
     val minutesRonflement = dureeRonflementMs / 60_000.0
-    return (100 - minutesRonflement / heures * 2).toInt().coerceIn(0, 100)
+    return (100.0 - (minutesRonflement / heures) * 2.0).toInt().coerceIn(0, 100)
 }
 
-// nombre de ronflements par heure de nuit
+// Nombre de ronflements par heure de nuit
 fun calculerTaux(dureeNuitMs: Long, nombreRonflements: Int): Double {
-    val heures = dureeNuitMs / 3_600_000.0
-    return if (heures > 0) nombreRonflements / heures else 0.0
+    val heures = dureeNuitMs.coerceAtLeast(DUREE_MIN_CALCUL_MS) / 3_600_000.0
+    return nombreRonflements / heures
 }
