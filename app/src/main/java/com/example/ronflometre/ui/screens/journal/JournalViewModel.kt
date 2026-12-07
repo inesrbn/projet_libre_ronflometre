@@ -32,17 +32,11 @@ data class JournalUiState(
     // temps total de ronflement
     val dureeRonflementMs: Long get() = ronflements.sumOf { it.dureeMs }
 
-    // qualité de la nuit en % (adaptée aux tests courts < 15 min pour éviter un 0 % artificiel)
-    val qualite: Int
-        get() = if (dureeNuitMs < 15 * 60 * 1000L) {
-            if (ronflements.isEmpty()) 100 else 80
-        } else {
-            calculerQualite(dureeNuitMs, dureeRonflementMs)
-        }
+    // qualité de la nuit en % (formule et plancher d'1 h dans data/Calculs.kt)
+    val qualite: Int get() = calculerQualite(dureeNuitMs, dureeRonflementMs)
 
-    // nombre de ronflements par heure de nuit (plancher d'1h pour éviter les valeurs aberrantes sur les tests courts)
-    val tauxParHeure: Double
-        get() = calculerTaux(dureeNuitMs.coerceAtLeast(3_600_000L), ronflements.size)
+    // nombre de ronflements par heure de nuit (même plancher d'1 h)
+    val tauxParHeure: Double get() = calculerTaux(dureeNuitMs, ronflements.size)
 }
 
 class JournalViewModel(application: Application) : AndroidViewModel(application) {
