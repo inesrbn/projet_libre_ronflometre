@@ -25,6 +25,15 @@ class StatistiquesTests {
         qualite = qualite, taux = 2.0, coucherMinutes = 23 * 60, reveilMinutes = 7 * 60
     )
 
+    // une semaine avec 3 nuits (lundi, mardi, mercredi), on est mercredi
+    private fun etatAvecTroisNuits(): StatistiquesUiState {
+        val nuits = listOf(nuit(90), nuit(70), nuit(80))
+        val semaine = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim").mapIndexed { i, nom ->
+            JourSemaine(nom = nom, nuit = nuits.getOrNull(i), estAujourdhui = i == 2)
+        }
+        return StatistiquesUiState(chargement = false, nuits = nuits, semaine = semaine)
+    }
+
     @Test
     fun sansNuit_afficheLeMessage() {
         composeTestRule.setContent {
@@ -36,23 +45,19 @@ class StatistiquesTests {
     }
 
     @Test
-    fun avecNuits_afficheLeNombreDeNuits() {
+    fun avecNuits_afficheLeNombreDeNuitsDeLaSemaine() {
         composeTestRule.setContent {
-            RonflometreTheme {
-                StatistiquesContenu(StatistiquesUiState(false, listOf(nuit(90), nuit(70), nuit(80))))
-            }
+            RonflometreTheme { StatistiquesContenu(etatAvecTroisNuits()) }
         }
 
-        composeTestRule.onNodeWithText("Moyennes sur 3 nuit(s)").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Qualité des dernières nuits").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Moyennes de la semaine").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Qualité de la semaine").assertIsDisplayed()
     }
 
     @Test
-    fun avecNuits_afficheLaQualiteMoyenne() {
+    fun avecNuits_afficheLaQualiteMoyenneDeLaSemaine() {
         composeTestRule.setContent {
-            RonflometreTheme {
-                StatistiquesContenu(StatistiquesUiState(false, listOf(nuit(90), nuit(70), nuit(80))))
-            }
+            RonflometreTheme { StatistiquesContenu(etatAvecTroisNuits()) }
         }
 
         // les cartes sont en bas de la liste : on fait défiler jusqu'à elles

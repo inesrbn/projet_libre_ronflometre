@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import java.time.DayOfWeek
+import java.time.LocalDate
+
 
 // Le résumé d'une nuit, calculé à partir de la nuit et de ses sons
 data class ResumeNuit(
@@ -31,7 +34,8 @@ data class ResumeNuit(
 // Tout ce que les écrans Statistiques et Profil affichent
 data class StatistiquesUiState(
     val chargement: Boolean = true,
-    val nuits: List<ResumeNuit> = emptyList()   // de la plus ancienne à la plus récente
+    val nuits: List<ResumeNuit> = emptyList(), // de la plus ancienne à la plus récente
+    val semaine: List<JourSemaine> = emptyList() // lundi -> dimanche de la semaine en cours
 ) {
     val nombreNuits: Int get() = nuits.size
 
@@ -58,6 +62,32 @@ data class StatistiquesUiState(
         if (nuits.isEmpty()) 0.0 else nuits.map(valeur).average()
 }
 
+// Un jour de la semaine affichée dans les graphiques (lundi -> dimanche)
+data class JourSemaine(
+    val nom: String,
+    val nuit: ResumeNuit?, // null si aucune nuit ce jour-là (barre vide)
+    val estAujourdhui: Boolean // pour colorier la barre du jour
+)
+
+private val NOMS_JOURS = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
+// Les 7 jours de la semaine en cours, du lundi au dimanche, même s'ils sont vides.
+// Une nuit compte pour le jour où elle se termine (la nuit de dimanche à lundi = lundi)
+// "aujourdhui" est un paramètre : les tests peuvent choisir la date
+fun semaineEnCours(
+    resumes: List<ResumeNuit>,
+    aujourdhui: LocalDate = LocalDate.now(),
+    zone: ZoneId = ZoneId.systemDefault()
+): List<JourSemaine> {
+    val lundi = aujourdhui.with(DayOfWeek.MONDAY)
+    return NOMS_JOURS.mapIndexed { i, nom ->
+        val jour = lundi.plusDays(i.toLong())
+// s'il y a plusieurs nuits ce jour-là, on garde la plus récente
+        val nuit = resumes.lastOrNull { r ->
+            Instant.ofEpochMilli(r.debut + r.dureeMs).atZone(zone).toLocalDate() == jour
+        }
+        JourSemaine(nom = nom, nuit = nuit, estAujourdhui = jour == aujourdhui)
+    }
+}
 class StatistiquesViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = NuitRepository(application)
@@ -71,7 +101,7 @@ class StatistiquesViewModel(application: Application) : AndroidViewModel(applica
             val resumes = nuits
                 .map { nuit -> resumer(nuit, sonsParNuit[nuit.id] ?: emptyList()) }
                 .sortedBy { it.debut }          // la plus ancienne à gauche du graphique
-            StatistiquesUiState(chargement = false, nuits = resumes)
+            StatistiquesUiState(chargement = false, nuits = resumes, semaine = semaineEnCours(resumes))
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatistiquesUiState())
 
     // bouton du Profil : supprime les nuits (et leurs sons, grâce au cascade)

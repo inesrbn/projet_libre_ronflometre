@@ -2,6 +2,10 @@ package com.example.ronflometre.ui.screens.statistiques
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 // Tests unitaires des moyennes calculées dans StatistiquesUiState
 class StatistiquesUiStateTests {
@@ -85,4 +89,26 @@ class StatistiquesUiStateTests {
 
         assertEquals(enMinutes("07:30"), etat.reveilMoyenMinutes)
     }
+
+    @Test
+    fun semaineEnCours_toujours7JoursDuLundiAuDimanche_avecAujourdhui() {
+        // Arrange : on est le mercredi 9 décembre 2026, une nuit finit ce matin à 7h
+        val mercredi = LocalDate.of(2026, 12, 9)
+        val finCeMatin = mercredi.atTime(7, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val nuitDeMardiAMercredi = ResumeNuit(
+            debut = finCeMatin - 8 * uneHeure, dureeMs = 8 * uneHeure, ronflementMs = 0L,
+            qualite = 96, taux = 0.0, coucherMinutes = 23 * 60, reveilMinutes = 7 * 60
+        )
+        // Act
+        val semaine = semaineEnCours(listOf(nuitDeMardiAMercredi), mercredi, ZoneOffset.UTC)
+        // Assert : 7 jours, du lundi au dimanche
+        assertEquals(listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"), semaine.map { it.nom })
+        // la nuit compte pour le jour où elle se termine (mercredi), qui est aussi aujourd'hui
+        assertEquals(96, semaine[2].nuit?.qualite)
+        assertTrue(semaine[2].estAujourdhui)
+        // les autres jours sont vides
+        assertNull(semaine[0].nuit)
+        assertNull(semaine[6].nuit)
+    }
+
 }

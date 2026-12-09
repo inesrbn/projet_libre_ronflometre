@@ -32,6 +32,8 @@ import com.example.ronflometre.ui.jour
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import com.example.ronflometre.data.SEUIL_QUALITE_BONNE
+import com.example.ronflometre.data.SEUIL_QUALITE_MOYENNE
 
 // Ce que le widget affiche : le résumé de la dernière nuit terminée
 data class ResumeWidget(
@@ -105,8 +107,8 @@ private fun ContenuWidget(resume: ResumeWidget?) {
         } else {
             // même couleur que le cercle du Journal
             val couleur = when {
-                resume.qualite >= 80 -> GlanceTheme.colors.primary
-                resume.qualite >= 50 -> GlanceTheme.colors.tertiary
+                resume.qualite >= SEUIL_QUALITE_BONNE -> GlanceTheme.colors.primary
+                resume.qualite >= SEUIL_QUALITE_MOYENNE -> GlanceTheme.colors.tertiary
                 else -> GlanceTheme.colors.error
             }
             Text(

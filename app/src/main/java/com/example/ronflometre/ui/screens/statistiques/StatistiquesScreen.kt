@@ -23,11 +23,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ronflometre.ui.components.CarteBilan
 import com.example.ronflometre.ui.components.GraphiqueQualite
+import com.example.ronflometre.ui.components.GraphiqueRonflement
 import com.example.ronflometre.ui.duree
 import com.example.ronflometre.ui.heureDepuisMinutes
-import com.example.ronflometre.ui.jour
 import com.example.ronflometre.ui.theme.RonflometreTheme
-import com.example.ronflometre.ui.components.GraphiqueRonflement
 
 // stateful : récupère l'état du ViewModel
 @Composable
@@ -53,8 +52,14 @@ fun StatistiquesContenu(uiState: StatistiquesUiState) {
         }
 
         else -> {
-            // le graphique montre les 7 dernières nuits
-            val dernieres = uiState.nuits.takeLast(7)
+            // les 7 jours de la semaine en cours, même vides, et la case d'aujourd'hui
+            val semaine = uiState.semaine
+            val indexAujourdhui = semaine.indexOfFirst { it.estAujourdhui }
+
+            // les moyennes portent sur les nuits de la semaine seulement :
+            // on réutilise les mêmes calculs que StatistiquesUiState, avec ces nuits-là
+            val moyennes = StatistiquesUiState(chargement = false, nuits = semaine.mapNotNull { it.nuit })
+            val aDesNuits = moyennes.nombreNuits > 0
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -63,52 +68,87 @@ fun StatistiquesContenu(uiState: StatistiquesUiState) {
                 item {
                     Text("Statistiques", style = MaterialTheme.typography.headlineMedium)
                     Text(
-                        "Moyennes sur ${uiState.nombreNuits} nuit(s)",
+                        if (aDesNuits) "Moyennes de la semaine"
+                        else "Aucune nuit cette semaine",
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 item {
                     Column {
-                        Text("Qualité des dernières nuits", style = MaterialTheme.typography.titleMedium)
+                        Text("Qualité de la semaine", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(8.dp))
                         GraphiqueQualite(
-                            qualites = dernieres.map { it.qualite },
-                            etiquettes = dernieres.map { jour(it.debut) }
+                            qualites = semaine.map { it.nuit?.qualite },
+                            // le jour, et en dessous la qualité (ou "–" si pas de nuit)
+                            etiquettes = semaine.map { j ->
+                                val valeur = j.nuit?.let { "${it.qualite} %" } ?: "–"
+                                "${j.nom}\n$valeur"
+                            },
+                            indexAujourdhui = indexAujourdhui
                         )
                     }
                 }
                 item {
                     Column {
-                        Text("Ronflement des dernières nuits", style = MaterialTheme.typography.titleMedium)
+                        Text("Ronflement de la semaine", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "en minutes, sous chaque date",
+                            "en minutes, sous chaque jour",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(8.dp))
                         GraphiqueRonflement(
-                            minutes = dernieres.map { it.ronflementMs / 60_000f },
-                            // la date et, en dessous, le nombre de minutes
-                            etiquettes = dernieres.map { "${jour(it.debut)}\n${it.ronflementMs / 60_000} min" }
+                            minutes = semaine.map { j -> j.nuit?.let { it.ronflementMs / 60_000f } },
+                            // le jour, et en dessous les minutes (ou "–" si pas de nuit)
+                            etiquettes = semaine.map { j ->
+                                val valeur = j.nuit?.let { "${it.ronflementMs / 60_000} min" } ?: "–"
+                                "${j.nom}\n$valeur"
+                            },
+                            indexAujourdhui = indexAujourdhui
+                        )
+                    }
+                }
+                // les cartes : "–" s'il n'y a aucune nuit cette semaine
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CarteBilan(
+                            "Qualité moyenne",
+                            if (aDesNuits) "${moyennes.qualiteMoyenne} %" else "–",
+                            Modifier.weight(1f)
+                        )
+                        CarteBilan(
+                            "Durée moyenne",
+                            if (aDesNuits) duree(moyennes.dureeMoyenneMs) else "–",
+                            Modifier.weight(1f)
                         )
                     }
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CarteBilan("Qualité moyenne", "${uiState.qualiteMoyenne} %", Modifier.weight(1f))
-                        CarteBilan("Durée moyenne", duree(uiState.dureeMoyenneMs), Modifier.weight(1f))
+                        CarteBilan(
+                            "Coucher moyen",
+                            if (aDesNuits) heureDepuisMinutes(moyennes.coucherMoyenMinutes) else "–",
+                            Modifier.weight(1f)
+                        )
+                        CarteBilan(
+                            "Réveil moyen",
+                            if (aDesNuits) heureDepuisMinutes(moyennes.reveilMoyenMinutes) else "–",
+                            Modifier.weight(1f)
+                        )
                     }
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CarteBilan("Coucher moyen", heureDepuisMinutes(uiState.coucherMoyenMinutes), Modifier.weight(1f))
-                        CarteBilan("Réveil moyen", heureDepuisMinutes(uiState.reveilMoyenMinutes), Modifier.weight(1f))
-                    }
-                }
-                item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        CarteBilan("Ronflement moyen", duree(uiState.ronflementMoyenMs), Modifier.weight(1f))
-                        CarteBilan("Ronflements / heure", "%.1f".format(uiState.tauxMoyen), Modifier.weight(1f))
+                        CarteBilan(
+                            "Ronflement moyen",
+                            if (aDesNuits) duree(moyennes.ronflementMoyenMs) else "–",
+                            Modifier.weight(1f)
+                        )
+                        CarteBilan(
+                            "Ronflements / heure",
+                            if (aDesNuits) "%.1f".format(moyennes.tauxMoyen) else "–",
+                            Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -119,24 +159,24 @@ fun StatistiquesContenu(uiState: StatistiquesUiState) {
 @Preview(showBackground = true)
 @Composable
 fun StatistiquesPreview() {
-    val jourMs = 24 * 3_600_000L
-    val debut = 1_763_850_000_000L
+    // 5 fausses nuits, du lundi au vendredi de la semaine en cours (on est vendredi)
+    val nuits = listOf(96, 88, 79, 93, 99).mapIndexed { i, q ->
+        ResumeNuit(
+            debut = i.toLong(),
+            dureeMs = 27_000_000L,
+            ronflementMs = 900_000L,
+            qualite = q,
+            taux = 2.5,
+            coucherMinutes = 23 * 60 + 30,
+            reveilMinutes = 7 * 60
+        )
+    }
+    val semaine = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim").mapIndexed { i, nom ->
+        JourSemaine(nom = nom, nuit = nuits.getOrNull(i), estAujourdhui = i == 4)
+    }
     RonflometreTheme {
         StatistiquesContenu(
-            StatistiquesUiState(
-                chargement = false,
-                nuits = listOf(92, 70, 45, 88, 100).mapIndexed { i, q ->
-                    ResumeNuit(
-                        debut = debut + i * jourMs,
-                        dureeMs = 27_000_000L,
-                        ronflementMs = 900_000L,
-                        qualite = q,
-                        taux = 2.5,
-                        coucherMinutes = 23 * 60 + 30,
-                        reveilMinutes = 7 * 60
-                    )
-                }
-            )
+            StatistiquesUiState(chargement = false, nuits = nuits, semaine = semaine)
         )
     }
 }

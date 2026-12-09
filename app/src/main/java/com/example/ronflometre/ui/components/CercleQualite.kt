@@ -15,14 +15,17 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ronflometre.ui.theme.RonflometreTheme
+import com.example.ronflometre.data.SEUIL_QUALITE_BONNE
+import com.example.ronflometre.data.SEUIL_QUALITE_MOYENNE
+
 
 // Grand cercle avec la qualité de la nuit en % au centre
 @Composable
 fun CercleQualite(qualite: Int, modifier: Modifier = Modifier) {
     // couleur selon la note : vert si bonne nuit, orange moyen, rouge mauvaise
     val couleur = when {
-        qualite >= 80 -> MaterialTheme.colorScheme.primary
-        qualite >= 50 -> MaterialTheme.colorScheme.tertiary
+        qualite >= SEUIL_QUALITE_BONNE -> MaterialTheme.colorScheme.primary
+        qualite >= SEUIL_QUALITE_MOYENNE -> MaterialTheme.colorScheme.tertiary
         else -> MaterialTheme.colorScheme.error
     }
     Box(modifier = modifier.size(160.dp), contentAlignment = Alignment.Center) {
