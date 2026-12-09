@@ -12,31 +12,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.ronflometre.ui.theme.RonflometreTheme
 
-// Graphique en barres GÉNÉRAL : une barre par nuit
-// valeurs = la hauteur de chaque barre, max = la valeur qui remplit toute la hauteur
-// couleur = une fonction qui choisit la couleur d'une barre selon sa valeur
-// Utilisé par GraphiqueQualite et GraphiqueRonflement (plus bas) : le dessin n'est écrit qu'une fois
+// Graphique en barres GÉNÉRAL : toujours 7 cases, du lundi au dimanche
+// valeurs = la hauteur de chaque barre (null = pas de nuit ce jour-là : case vide)
+// max = la valeur qui remplit toute la hauteur
+// indexAujourdhui = la case du jour actuel, dessinée dans une autre couleur (-1 si aucune)
 @Composable
 fun GraphiqueBarres(
-    valeurs: List<Float>,
+    valeurs: List<Float?>,
     max: Float,
     etiquettes: List<String>,
-    couleur: (Float) -> Color,
+    indexAujourdhui: Int,
     modifier: Modifier = Modifier
 ) {
-    // couleur lue avant le Canvas (MaterialTheme ne marche pas dedans)
+    // couleurs lues avant le Canvas (MaterialTheme ne marche pas dedans)
+    val couleurAujourdhui = MaterialTheme.colorScheme.primary // la barre du jour, bien visible
+    val couleurAutresJours = MaterialTheme.colorScheme.outline // les autres jours, en gris
     val couleurAxe = MaterialTheme.colorScheme.outlineVariant
-
     Column(modifier = modifier.fillMaxWidth()) {
-        Canvas(modifier = Modifier.fillMaxWidth().height(160.dp)) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+        ) {
             val bas = size.height
-
             // la ligne de base
             drawLine(
                 color = couleurAxe,
@@ -44,32 +48,38 @@ fun GraphiqueBarres(
                 end = Offset(size.width, bas),
                 strokeWidth = 2.dp.toPx()
             )
-
             if (valeurs.isEmpty() || max <= 0f) return@Canvas
 
-            // la largeur est partagée en autant de cases que de nuits, la barre prend 60 % de sa case
+            // la largeur est partagée en 7 cases, la barre prend 60 % de sa case
             val largeurCase = size.width / valeurs.size
             val largeurBarre = largeurCase * 0.6f
 
             valeurs.forEachIndexed { i, valeur ->
+                if (valeur == null) return@forEachIndexed // jour sans nuit : on ne dessine rien
                 // max -> toute la hauteur, 2 % minimum pour qu'une barre à 0 reste visible
                 val hauteur = (valeur / max).coerceIn(0.02f, 1f) * bas
                 // la barre est centrée dans sa case
                 val gauche = i * largeurCase + (largeurCase - largeurBarre) / 2
                 drawRoundRect(
-                    color = couleur(valeur),
-                    topLeft = Offset(gauche, bas - hauteur),   // coin en haut à gauche (y vers le bas)
+                    color = if (i == indexAujourdhui) couleurAujourdhui else couleurAutresJours,
+                    topLeft = Offset(
+                        gauche,
+                        bas - hauteur
+                    ), // coin en haut à gauche (y vers le bas)
                     size = Size(largeurBarre, hauteur),
                     cornerRadius = CornerRadius(4.dp.toPx())
                 )
             }
         }
-        // le texte sous les barres
+        // le texte sous les barres, le jour actuel en gras
         Row(modifier = Modifier.fillMaxWidth()) {
-            etiquettes.forEach { texte ->
+            etiquettes.forEachIndexed { i, texte ->
                 Text(
                     text = texte,
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (i == indexAujourdhui) FontWeight.Bold else FontWeight.Normal,
+                    color = if (i == indexAujourdhui) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f)
                 )
@@ -78,37 +88,37 @@ fun GraphiqueBarres(
     }
 }
 
-// Qualité de chaque nuit : de 0 à 100 %, couleur selon la note (comme le cercle du Journal)
+// Qualité de chaque jour : de 0 à 100 %
 @Composable
-fun GraphiqueQualite(qualites: List<Int>, etiquettes: List<String>, modifier: Modifier = Modifier) {
-    val couleurBonne = MaterialTheme.colorScheme.primary
-    val couleurMoyenne = MaterialTheme.colorScheme.tertiary
-    val couleurMauvaise = MaterialTheme.colorScheme.error
+fun GraphiqueQualite(
+    qualites: List<Int?>,
+    etiquettes: List<String>,
+    indexAujourdhui: Int,
+    modifier: Modifier = Modifier
+) {
     GraphiqueBarres(
-        valeurs = qualites.map { it.toFloat() },
+        valeurs = qualites.map { it?.toFloat() },
         max = 100f,
         etiquettes = etiquettes,
-        couleur = { q ->
-            when {
-                q >= 80 -> couleurBonne
-                q >= 50 -> couleurMoyenne
-                else -> couleurMauvaise
-            }
-        },
+        indexAujourdhui = indexAujourdhui,
         modifier = modifier
     )
 }
 
-// Minutes de ronflement de chaque nuit : la nuit qui a le plus ronflé remplit toute la hauteur
+// Minutes de ronflement de chaque jour : le jour qui a le plus ronflé remplit toute la hauteur
 @Composable
-fun GraphiqueRonflement(minutes: List<Float>, etiquettes: List<String>, modifier: Modifier = Modifier) {
-    val couleurBarre = MaterialTheme.colorScheme.secondary
+fun GraphiqueRonflement(
+    minutes: List<Float?>,
+    etiquettes: List<String>,
+    indexAujourdhui: Int,
+    modifier: Modifier = Modifier
+) {
     GraphiqueBarres(
         valeurs = minutes,
-        // au moins 1 pour éviter la division par 0 quand aucune nuit n'a de ronflement
-        max = (minutes.maxOrNull() ?: 0f).coerceAtLeast(1f),
+        // au moins 1 pour éviter la division par 0 quand aucun jour n'a de ronflement
+        max = (minutes.filterNotNull().maxOrNull() ?: 0f).coerceAtLeast(1f),
         etiquettes = etiquettes,
-        couleur = { couleurBarre }, // une seule couleur pour toutes les barres
+        indexAujourdhui = indexAujourdhui,
         modifier = modifier
     )
 }
@@ -116,13 +126,20 @@ fun GraphiqueRonflement(minutes: List<Float>, etiquettes: List<String>, modifier
 @Preview(showBackground = true)
 @Composable
 fun GraphiquesPreview() {
-    val jours = listOf("18/11", "19/11", "20/11", "21/11", "22/11", "23/11", "24/11")
+    val jours = listOf("Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim")
     RonflometreTheme {
         Column {
-            GraphiqueQualite(qualites = listOf(92, 75, 40, 88, 100, 63, 81), etiquettes = jours)
+            // on est mercredi : lundi et mercredi ont une nuit, mardi est vide,
+            // jeudi -> dimanche ne sont pas encore arrivés
+            GraphiqueQualite(
+                qualites = listOf(96, null, 88, null, null, null, null),
+                etiquettes = jours,
+                indexAujourdhui = 2
+            )
             GraphiqueRonflement(
-                minutes = listOf(8f, 25f, 60f, 12f, 0f, 37f, 19f),
-                etiquettes = listOf("8", "25", "60", "12", "0", "37", "19")
+                minutes = listOf(8f, null, 60f, null, null, null, null),
+                etiquettes = jours,
+                indexAujourdhui = 2
             )
         }
     }
