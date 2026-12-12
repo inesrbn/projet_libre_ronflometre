@@ -50,7 +50,7 @@ L'appli n'enregistre **pas** toute la nuit : elle mesure le son en continu et ne
 | --- | --- |
 | **Sommeil** | Le bouton **Démarrer** qui lance l'écoute de la nuit |
 | **Nuit en cours** | Le **volume en direct** (décibels) et le bouton **Arrêter** ; la barre de navigation est masquée |
-| **Journal** | Le bilan de la dernière nuit : **cercle de qualité**, cartes (coucher, réveil, durée, temps de ronflement, ronflements par heure), **courbe de la nuit**, liste des **sons détectés** avec leur type et un bouton ▶ pour les **réécouter** |
+| **Journal** | Le bilan de la dernière nuit : **cercle de qualité**, cartes (coucher, réveil, durée, temps de ronflement, ronflements par heure), **courbe de la nuit**, liste des **sons détectés** avec leur type et un bouton pour les **réécouter** |
 | **Statistiques** | Deux **graphiques en barres** de la semaine en cours, du lundi au dimanche (qualité et minutes de ronflement), le **jour actuel en couleur**, et les **moyennes** sur toutes les nuits |
 | **Profil** | Nombre de nuits, qualité moyenne, durée moyenne, bouton **Effacer mes nuits** (avec confirmation) |
 | **Widget** | Sur l'écran d'accueil du téléphone : la **qualité de la dernière nuit**, sa date et le temps de ronflement ; un appui ouvre l'appli |
@@ -64,7 +64,7 @@ Un bouton **« Créer une nuit de démo »** (dans le Journal, quand aucune nuit
 
 | Sommeil | Nuit en cours | Journal | Statistiques | Profil | Widget |
 | --- | --- | --- | --- | --- | --- |
-| ![Sommeil](docs/sommeil.png) | ![Nuit](docs/nuit.png) | ![Journal](docs/journal.png) | ![Statistiques](docs/statistiques.png) | ![Profil](docs/profil.png) | ![Widget](docs/widget.png) |
+| ![Sommeil](docs/Sommeil.png) | ![Nuit](docs/Nuit.png) | ![Journal](docs/Journal.png) | ![Statistiques](docs/Statistiques.png) | ![Profil](docs/Profil.png) | ![Widget](docs/Widget.png) |
 
 ---
 
@@ -85,7 +85,7 @@ git clone https://github.com/inesrbn/projet_libre_ronflometre.git
 
 1. Ouvrir le dossier dans Android Studio et attendre la **synchronisation Gradle**.
 2. Brancher l'appareil (débogage USB activé) ou lancer un émulateur.
-3. Cliquer sur **Run ▶** (configuration `app`).
+3. Cliquer sur **Run** (configuration `app`).
 4. Au premier **Démarrer**, accepter les autorisations **micro** et **notifications**.
 
 ### Lancer les tests
@@ -100,7 +100,7 @@ git clone https://github.com/inesrbn/projet_libre_ronflometre.git
 1. Le soir, ouvrir l'onglet **Sommeil** et appuyer sur **Démarrer**.
 2. Poser le téléphone sur la table de nuit, micro vers le lit, **de préférence en charge**. L'écran peut s'éteindre : l'écoute continue et une notification reste affichée.
 3. Le matin, appuyer sur **Arrêter** (dans l'appli ou dans la notification). Le **Journal** s'ouvre sur le bilan.
-4. Dans le Journal, appuyer sur ▶ à côté d'un son pour le **réécouter**.
+4. Dans le Journal, appuyer sur à côté d'un son pour le **réécouter**.
 5. Consulter les **Statistiques** pour voir la semaine et les moyennes, et le **Profil** pour effacer ses nuits.
 6. Optionnel : ajouter le **widget** (appui long sur l'écran d'accueil → Widgets → Ronflomètre).
 
