@@ -49,12 +49,13 @@ class EcouteService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var nuitId: Long? = null
 
-    // Seuil bas (16 dB) pour que chaque mouvement de la barre de dB déclenche l'analyse
-    private var seuilDynamiqueDb: Float = 16f
+    private var seuilDynamiqueDb: Float = 20f
 
     private var debutSonFort: Long? = null
     private var dernierMomentBruit: Long = 0L
     private var maxVolumeSonFort: Float = 0f
+    private var dernierEnregistrementMs: Long = 0L
+    private var estEnFinalisation: Boolean = false
     private val tamponAudioRonflement = ArrayList<Short>()
 
     companion object {
@@ -64,10 +65,10 @@ class EcouteService : Service() {
         const val ACTION_START = "com.example.ronflometre.ACTION_START"
         const val ACTION_STOP = "com.example.ronflometre.ACTION_STOP"
 
-        // 3 secondes de silence avant de fermer l'extrait (garde toute la rafale de ronflements ensemble)
-        private const val DELAI_SILENCE_FIN_MS = 1800L
-        private const val DUREE_MIN_SON_MS = 400L
-        private const val DUREE_MAX_SON_MS = 25_000L
+        private const val DELAI_SILENCE_FIN_MS = 1500L
+        private const val DUREE_MIN_SON_MS = 350L
+        private const val DUREE_MAX_SON_MS = 20_000L
+        private const val COOLDOWN_APRES_CAPTURE_MS = 1500L
 
         private val _volumeDb = MutableStateFlow(0f)
         val volumeDb: StateFlow<Float> = _volumeDb.asStateFlow()
@@ -149,14 +150,18 @@ class EcouteService : Service() {
     }
 
     private suspend fun analyserVolumeEtTampon(buffer: ShortArray, readCount: Int, volumeDb: Float) {
+        if (estEnFinalisation) return
         val maintenant = System.currentTimeMillis()
 
         if (volumeDb > seuilDynamiqueDb) {
             if (debutSonFort == null) {
+                if ((maintenant - dernierEnregistrementMs) < COOLDOWN_APRES_CAPTURE_MS) {
+                    return
+                }
                 debutSonFort = maintenant
                 maxVolumeSonFort = volumeDb
                 tamponAudioRonflement.clear()
-                Log.d("RONFLO_DEBUG", "Capture démarrée à ${"%.1f".format(volumeDb)} dB")
+                Log.d("RONFLO_DEBUG", "Capture démarrée à ${"%.1f".format(volumeDb)} dB (seuil=$seuilDynamiqueDb)")
             } else if (volumeDb > maxVolumeSonFort) {
                 maxVolumeSonFort = volumeDb
             }
@@ -183,75 +188,88 @@ class EcouteService : Service() {
     }
 
     private suspend fun finaliserSonEnCours(finReelleMs: Long = System.currentTimeMillis()) {
-        val idNuit = nuitId ?: return
-        val debut = debutSonFort ?: return
+        if (estEnFinalisation) return
+        estEnFinalisation = true
 
-        val dureeMs = (finReelleMs - debut).coerceAtLeast(0L)
-        if (dureeMs >= DUREE_MIN_SON_MS && tamponAudioRonflement.isNotEmpty()) {
-            val echantillonsSilenceFin = (((System.currentTimeMillis() - finReelleMs) * AudioRecorder.SAMPLE_RATE) / 1000L)
-                .toInt()
-                .coerceAtLeast(0)
-            val tailleUtile = (tamponAudioRonflement.size - echantillonsSilenceFin).coerceAtLeast(1)
+        try {
+            val idNuit = nuitId ?: return
+            val debut = debutSonFort ?: return
+            val echantillonsSnapshot = tamponAudioRonflement.toShortArray()
+            val volumeMaxSnapshot = maxVolumeSonFort
 
-            val pcmArray = ShortArray(tailleUtile) { i ->
-                tamponAudioRonflement[i]
+            reinitialiserTampon()
+            dernierEnregistrementMs = System.currentTimeMillis()
+
+            val dureeMs = (finReelleMs - debut).coerceAtLeast(0L)
+            if (dureeMs >= DUREE_MIN_SON_MS && echantillonsSnapshot.isNotEmpty()) {
+                val echantillonsSilenceFin = (((System.currentTimeMillis() - finReelleMs) * AudioRecorder.SAMPLE_RATE) / 1000L)
+                    .toInt()
+                    .coerceAtLeast(0)
+                val tailleUtile = (echantillonsSnapshot.size - echantillonsSilenceFin).coerceAtLeast(1)
+                val pcmArray = echantillonsSnapshot.copyOfRange(0, tailleUtile)
+
+                val tailleAnalyse = minOf(pcmArray.size, (AudioRecorder.SAMPLE_RATE * 3).toInt())
+                val extraitAnalyse = pcmArray.copyOfRange(
+                    pcmArray.size - tailleAnalyse,
+                    pcmArray.size
+                )
+                val resultatYamnet = classifieurYamnet?.classifierAudio(extraitAnalyse)
+                val typeYamnet = resultatYamnet?.typeSon
+                val labelBrut = resultatYamnet?.labelBrut?.lowercase().orEmpty()
+
+                val estParasiteClair = ("speech" in labelBrut || "music" in labelBrut ||
+                        "vehicle" in labelBrut || "car" in labelBrut || "traffic" in labelBrut ||
+                        "door" in labelBrut || "knock" in labelBrut || "television" in labelBrut) &&
+                        (resultatYamnet?.confiance ?: 0f) >= 0.25f
+
+                if (estParasiteClair) {
+                    Log.d("RONFLO_DEBUG", "Bruit parasite rejeté : $labelBrut (${dureeMs}ms)")
+                    return
+                }
+
+                val analyseFft = detecteurRonflement.analyserFenetre(extraitAnalyse)
+                val typeFinal = when {
+                    typeYamnet == TypeSonDetecte.TOUX -> TypeSonDetecte.TOUX
+                    typeYamnet == TypeSonDetecte.RONFLEMENT -> TypeSonDetecte.RONFLEMENT
+                    else -> analyseFft.typeSon
+                }
+
+                Log.d(
+                    "RONFLO_DEBUG",
+                    "Analyse (${dureeMs}ms, max=${"%.1f".format(volumeMaxSnapshot)}dB) -> typeFinal=$typeFinal | " +
+                            "rms=${"%.1f".format(analyseFft.volumeRms)} graves=${"%.2f".format(analyseFft.ratioInfraGraves + analyseFft.ratioGravesGorge)} " +
+                            "med=${"%.2f".format(analyseFft.ratioMediums)} cent=${"%.0f".format(analyseFft.centroideSpectralHz)}Hz " +
+                            "zcr=${"%.3f".format(analyseFft.zcr)} mod=${"%.2f".format(analyseFft.indiceModulation)}"
+                )
+
+                // On ne garde que les ronflements et les toux : bruits et voitures sont ignorés
+                if (typeFinal != TypeSonDetecte.RONFLEMENT && typeFinal != TypeSonDetecte.TOUX) {
+                    Log.d("RONFLO_DEBUG", "Son ignoré : $typeFinal (${dureeMs}ms)")
+                    return
+                }
+
+                val etiquetteType = if (typeFinal == TypeSonDetecte.TOUX) {
+                    Evenement.TOUX
+                } else {
+                    Evenement.RONFLEMENT
+                }
+
+                val dossierSons = File(filesDir, "sons").apply { mkdirs() }
+                val prefixe = etiquetteType.lowercase()
+                val fichierWav = File(dossierSons, "${prefixe}_${debut}_${System.currentTimeMillis()}.wav")
+
+                val cheminFichierWav = if (AudioWavWriter.sauvegarderExtraitWav(fichierWav, pcmArray, pcmArray.size)) {
+                    fichierWav.absolutePath
+                } else {
+                    null
+                }
+
+                Log.d("RONFLO_DEBUG", "Sauvegardé : $etiquetteType (${dureeMs}ms) | YAMNet='$labelBrut'")
+                repository.ajouterEvenement(idNuit, dureeMs, volumeMaxSnapshot, etiquetteType, cheminFichierWav)
             }
-            val tailleAnalyse = minOf(pcmArray.size, AudioRecorder.SAMPLE_RATE * 5)
-            val extraitAnalyse = pcmArray.copyOfRange(
-                pcmArray.size - tailleAnalyse,
-                pcmArray.size
-            )
-            val resultatYamnet = classifieurYamnet?.classifierAudio(extraitAnalyse)
-            val typeYamnet = resultatYamnet?.typeSon
-            val labelBrut = resultatYamnet?.labelBrut?.lowercase().orEmpty()
-
-            // Rejet uniquement des bruits parasites identifiés clairement (voix, voiture, musique, chocs)
-            val estParasiteClair = ("speech" in labelBrut || "music" in labelBrut ||
-                    "vehicle" in labelBrut || "car" in labelBrut || "traffic" in labelBrut ||
-                    "door" in labelBrut || "knock" in labelBrut || "television" in labelBrut) &&
-                    (resultatYamnet?.confiance ?: 0f) >= 0.25f
-
-            if (estParasiteClair) {
-                Log.d("RONFLO_DEBUG", "Bruit parasite rejeté : $labelBrut (${dureeMs}ms)")
-                reinitialiserTampon()
-                return
-            }
-
-            // Détermination de l'étiquette : Toux ou Ronflement
-            val typeFinal = when {
-                typeYamnet == TypeSonDetecte.TOUX -> TypeSonDetecte.TOUX
-                typeYamnet == TypeSonDetecte.RONFLEMENT -> TypeSonDetecte.RONFLEMENT
-                else -> detecteurRonflement.analyserFenetre(extraitAnalyse).typeSon
-            }
-
-            // Si ni YAMNet ni FFT ne voient de toux ou ronflement, on ignore uniquement si c'est classé VOITURE
-            if (typeFinal == TypeSonDetecte.VOITURE) {
-                Log.d("RONFLO_DEBUG", "Voiture rejetée (${dureeMs}ms)")
-                reinitialiserTampon()
-                return
-            }
-
-            val etiquetteType = if (typeFinal == TypeSonDetecte.TOUX) {
-                Evenement.TOUX
-            } else {
-                Evenement.RONFLEMENT
-            }
-
-            val dossierSons = File(filesDir, "sons").apply { mkdirs() }
-            val prefixe = etiquetteType.lowercase()
-            val fichierWav = File(dossierSons, "${prefixe}_${debut}.wav")
-
-            val cheminFichierWav = if (AudioWavWriter.sauvegarderExtraitWav(fichierWav, pcmArray, pcmArray.size)) {
-                fichierWav.absolutePath
-            } else {
-                null
-            }
-
-            Log.d("RONFLO_DEBUG", "Sauvegardé : $etiquetteType (${dureeMs}ms) | YAMNet='$labelBrut'")
-            repository.ajouterEvenement(idNuit, dureeMs, maxVolumeSonFort, etiquetteType, cheminFichierWav)
+        } finally {
+            estEnFinalisation = false
         }
-
-        reinitialiserTampon()
     }
 
     private fun reinitialiserTampon() {
