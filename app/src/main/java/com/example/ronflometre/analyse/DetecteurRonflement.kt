@@ -29,16 +29,54 @@ data class ResultatAnalyse(
 
 class DetecteurRonflement(
     private val frequenceEchantillonnage: Int = 16000,
-    private val seuilVolumeRms: Double = 50.0
+    private val seuilVolumeRms: Double = 25.0
 ) {
+    private var tailleFftMiseEnCache: Int = -1
+    private var fftMiseEnCache: DoubleFFT_1D? = null
+
+    private fun obtenirFft(taille: Int): DoubleFFT_1D {
+        val existante = fftMiseEnCache
+        if (existante != null && tailleFftMiseEnCache == taille) {
+            return existante
+        }
+        val nouvelle = DoubleFFT_1D(taille.toLong())
+        fftMiseEnCache = nouvelle
+        tailleFftMiseEnCache = taille
+        return nouvelle
+    }
+
     fun analyserFenetre(fenetreAudio: ShortArray): ResultatAnalyse {
         if (fenetreAudio.isEmpty()) {
-            return ResultatAnalyse(TypeSonDetecte.BRUIT, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ResultatAnalyse(
+                TypeSonDetecte.BRUIT,
+                false,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            )
         }
 
         val volumeRms = calculerRms(fenetreAudio)
         if (volumeRms < seuilVolumeRms) {
-            return ResultatAnalyse(TypeSonDetecte.BRUIT, false, volumeRms, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return ResultatAnalyse(
+                TypeSonDetecte.BRUIT,
+                false,
+                volumeRms,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            )
         }
 
         var picMax = 0.0
@@ -46,7 +84,7 @@ class DetecteurRonflement(
             val v = abs(echantillon.toDouble())
             if (v > picMax) picMax = v
         }
-        val facteurCrete = picMax / volumeRms
+        val facteurCrete = if (volumeRms > 0.0) picMax / volumeRms else 0.0
 
         val analyseSpectrale = calculerAnalyseSpectrale(fenetreAudio)
         val ratioGravesTotal = analyseSpectrale.ratioInfraGraves + analyseSpectrale.ratioGravesGorge
@@ -55,35 +93,32 @@ class DetecteurRonflement(
         val dureeSecondes = fenetreAudio.size.toDouble() / frequenceEchantillonnage
 
         val typeDetecte = when {
-            // 1. TOUX : impulsion explosive courte (crête élevée >= 3.6), concentrée sur 1 à 2 pics brefs (ratioActif <= 0.50)
-            // et contenant un minimum d'énergie vocale/souffle (médiums >= 0.22 ou ZCR >= 0.065)
-            dureeSecondes <= 2.5 &&
-                    facteurCrete >= 3.6 &&
-                    enveloppe.ratioActif <= 0.50 &&
-                    enveloppe.nbPicsImpulsionnels in 1..2 &&
-                    (analyseSpectrale.ratioMediums >= 0.22 || zcr >= 0.065) -> {
-                TypeSonDetecte.TOUX
-            }
-
-            // 2. VOITURE : bruit continu et soutenu sur presque tout l'extrait (ratioActif >= 0.68),
-            // enveloppe lisse (modulation < 0.45), sans choc sec (crête < 3.2) et spectre grave/bas-médium
-            ratioGravesTotal >= 0.30 &&
-                    enveloppe.ratioActif >= 0.68 &&
-                    enveloppe.indiceModulation < 0.45 &&
-                    facteurCrete < 3.2 &&
-                    analyseSpectrale.centroideSpectralHz < 850.0 -> {
-                TypeSonDetecte.VOITURE
-            }
-
-            // 3. RONFLEMENT : vibration grave dominante (>= 0.42) avec modulation respiratoire marquée
-            // ou forte résonance de gorge, en excluant les chocs secs isolés
-            ratioGravesTotal >= 0.42 &&
-                    (enveloppe.indiceModulation >= 0.42 || analyseSpectrale.ratioGravesGorge >= 0.32) &&
-                    !(facteurCrete >= 4.2 && enveloppe.ratioActif < 0.35) -> {
+            // 1. RONFLEMENT : dominante grave/gorge et centroïde modéré
+            ratioGravesTotal >= 0.45 &&
+                    analyseSpectrale.centroideSpectralHz < 1150.0 &&
+                    enveloppe.ratioActif >= 0.15 &&
+                    enveloppe.indiceModulation >= 0.20 -> {
                 TypeSonDetecte.RONFLEMENT
             }
 
-            // 4. Autre bruit ambiant (voix, claquement, froissement)
+            // 2. TOUX : salve/impulsion brève avec pic marqué et spectre plutôt médium/aigu
+            dureeSecondes <= 2.5 &&
+                    facteurCrete >= 3.2 &&
+                    (analyseSpectrale.centroideSpectralHz >= 1150.0 || analyseSpectrale.ratioMediums >= 0.55) &&
+                    analyseSpectrale.centroideSpectralHz < 2600.0 -> {
+                TypeSonDetecte.TOUX
+            }
+
+            // 3. VOITURE : bruit continu et régulier dans le grave / bas-médium
+            ratioGravesTotal >= 0.30 &&
+                    enveloppe.ratioActif >= 0.65 &&
+                    enveloppe.indiceModulation < 0.48 &&
+                    facteurCrete < 3.5 &&
+                    analyseSpectrale.centroideSpectralHz < 900.0 -> {
+                TypeSonDetecte.VOITURE
+            }
+
+            // 4. Autre bruit ambiant
             else -> TypeSonDetecte.BRUIT
         }
 
@@ -135,14 +170,8 @@ class DetecteurRonflement(
         return passages.toDouble() / (audio.size - 1)
     }
 
-    /**
-     * Analyse l'évolution de l'énergie par tranches de 50 ms :
-     * - indiceModulation : régularité globale (bas = voiture, élevé = ronflement/toux)
-     * - ratioActif : proportion du temps où le son dépasse 45% de son pic (élevé = voiture, bas = toux)
-     * - nbPicsImpulsionnels : nombre de salves distinctes (1 à 2 = toux)
-     */
     private fun calculerEnveloppeTemporelle(audio: ShortArray): ResultatEnveloppe {
-        val tailleBloc = (frequenceEchantillonnage * 0.05).toInt().coerceAtLeast(1) // 50 ms
+        val tailleBloc = (frequenceEchantillonnage * 0.05).toInt().coerceAtLeast(1)
         val nbBlocs = audio.size / tailleBloc
         if (nbBlocs < 3) return ResultatEnveloppe(0.0, 1.0, 0)
 
@@ -194,28 +223,32 @@ class DetecteurRonflement(
 
     private fun calculerAnalyseSpectrale(audio: ShortArray): ResultatSpectral {
         val n = audio.size
-        // Application d'une fenêtre de Hann pour éviter les fuites spectrales sur les bords
+        if (n < 2) {
+            return ResultatSpectral(0.0, 0.0, 0.0, 0.0)
+        }
+
+        val denom = (n - 1).coerceAtLeast(1).toDouble()
         val donneesFft = DoubleArray(n) { i ->
-            val fenetreHann = 0.5 * (1.0 - cos(2.0 * PI * i / (n - 1).coerceAtLeast(1)))
+            val fenetreHann = 0.5 * (1.0 - cos(2.0 * PI * i / denom))
             audio[i].toDouble() * fenetreHann
         }
 
-        val fft = DoubleFFT_1D(n.toLong())
+        val fft = obtenirFft(n)
         fft.realForward(donneesFft)
 
         var energieUtileTotale = 0.0
         var sommeFreqPonderee = 0.0
-        var energieInfraGraves = 0.0  // 50 - 250 Hz (moteur / basses profondes)
-        var energieGravesGorge = 0.0  // 250 - 750 Hz (vibration ronflement)
-        var energieMediums = 0.0      // 750 - 3500 Hz (toux / voix)
+        var energieInfraGraves = 0.0
+        var energieGravesGorge = 0.0
+        var energieMediums = 0.0
 
-        val moitie = n / 2
-        for (k in 1 until moitie) {
+        val limiteBins = n / 2
+        for (k in 1 until limiteBins) {
             val frequenceHz = (k.toDouble() * frequenceEchantillonnage) / n
             if (frequenceHz < 50.0 || frequenceHz > 3500.0) continue
 
             val re = donneesFft[2 * k]
-            val im = if (2 * k + 1 < n) donneesFft[2 * k + 1] else 0.0
+            val im = donneesFft[2 * k + 1]
             val energie = re * re + im * im
 
             energieUtileTotale += energie
