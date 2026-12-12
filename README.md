@@ -62,8 +62,6 @@ Un bouton **« Créer une nuit de démo »** (dans le Journal, quand aucune nuit
 
 ## 3. Captures d'écran
 
-<!-- Ajouter ici les captures (dossier docs/ à la racine du dépôt) -->
-
 | Sommeil | Nuit en cours | Journal | Statistiques | Profil | Widget |
 | --- | --- | --- | --- | --- | --- |
 | ![Sommeil](docs/sommeil.png) | ![Nuit](docs/nuit.png) | ![Journal](docs/journal.png) | ![Statistiques](docs/statistiques.png) | ![Profil](docs/profil.png) | ![Widget](docs/widget.png) |
@@ -267,7 +265,7 @@ Le volume est exposé dans un `StateFlow` et affiché en direct sur l'écran Nui
 
 - **Notification** « écoute en cours » avec un bouton **Arrêter**.
 - **`WakeLock` partiel** : le processeur reste éveillé quand l'écran est éteint.
-- **Découpage** : quand le volume dépasse le seuil, le service met le son de côté ; quand il redescend (ou après 25 s maximum), il envoie l'extrait à la détection. Les sons de moins de 0,4 s sont ignorés.
+- **Découpage** : quand le volume dépasse le seuil (**20** sur notre échelle), le service met le son de côté. Le son se termine après **1,5 s** de silence ou au bout de **20 s** maximum, puis ses **3 dernières secondes** sont envoyées à la détection. Les sons de moins de **0,35 s** sont ignorés, et une pause de **1,5 s** après chaque son évite d'enregistrer deux fois le même.
 - **Enregistrement** : chaque son retenu devient un `Evenement` dans Room et un petit fichier **WAV** dans le stockage privé de l'appli (`AudioWavWriter` écrit l'en-tête WAV de 44 octets puis les échantillons).
 - **État partagé** : `estEnService` (`StateFlow`) indique si une écoute tourne ; `MainActivity` s'en sert pour rouvrir l'écran Nuit.
 
@@ -287,8 +285,16 @@ Le volume est exposé dans un `StateFlow` et affiché en direct sur l'écran Nui
    | Médiums | 750 à 3 500 Hz | toux, voix |
 
 3. **Forme du son** : pic soudain (toux), son continu (voiture), modulation au rythme de la respiration (ronflement).
-4. **Décision** : ronflement si les graves dominent avec une modulation respiratoire ; toux si le son est bref et explosif ; voiture si le son grave est continu.
-5. **Enregistrement** : dans le service, les voitures sont ignorées ; les toux sont enregistrées comme `TOUX` ; tous les autres sons sont enregistrés comme `RONFLEMENT` (réglage volontairement large pour la démonstration, voir les limites).
+4. **Décision**, règles appliquées dans cet ordre :
+
+   | Ordre | Type | Condition principale |
+   | --- | --- | --- |
+   | 1 | **Ronflement** | Graves ≥ 45 % de l'énergie, fréquence moyenne (centroïde) < 1 150 Hz, son modulé au rythme de la respiration |
+   | 2 | **Toux** | Son bref (≤ 2,5 s) avec un pic marqué, spectre plutôt médium |
+   | 3 | **Voiture** | Son grave, continu et régulier |
+   | 4 | **Bruit** | Tout le reste |
+
+5. **Enregistrement** : le service ne garde que les **ronflements** et les **toux** ; les voitures et les bruits sont ignorés.
 
 **Pourquoi la FFT** : un ronflement est surtout grave (vibration du voile du palais), alors qu'une voix ou une toux contient plus d'aigus. Le volume seul ne distingue pas un ronflement d'une porte qui claque ; les fréquences, si.
 
@@ -363,7 +369,7 @@ Lecture brute du micro avec **`AudioRecord`**, calcul des décibels et analyse d
 
 - Si le micro est refusé, l'écran Nuit l'explique et propose de l'autoriser ; la permission est revérifiée au retour dans l'appli.
 - Android **interdit de démarrer le micro depuis l'arrière-plan** : c'est pour cela que le widget ouvre l'appli au lieu de lancer l'écoute.
-- **Aucune donnée ne quitte le téléphone** : pas de compte, pas de serveur, les extraits sont dans le stockage privé de l'appli, et l'utilisateur peut tout effacer depuis le Profil.
+- **Aucune donnée ne quitte le téléphone** : pas de compte, pas de serveur, et l'appli ne déclare même pas la permission `INTERNET`. Les extraits sont dans le stockage privé de l'appli, et l'utilisateur peut effacer ses nuits depuis le Profil.
 
 ---
 
@@ -395,14 +401,21 @@ Les écrans *stateless* reçoivent un `UiState` fabriqué dans le test : on les 
 
 ### Tests d'utilisabilité
 
-Réalisés en classe avec des camarades et la personne enseignante, environ 15 minutes chacun, sur une tablette Android :
+Réalisés en classe avec **3 personnes**, sur un appareil Android tenu à une main pour imiter le coucher, avec un **enregistrement de ronflement** joué pendant la nuit simulée.
 
-- **4 tâches** sous forme de scénarios : lancer et arrêter une nuit, comprendre le bilan, réécouter un ronflement, trouver la qualité moyenne puis effacer les nuits ;
-- **mesures** : réussite, temps, appuis, erreurs, **SEQ** après chaque tâche, **SUS** à la fin ;
-- **contexte réel imité** pour le coucher (personne adossée, tablette à une main, puis posée comme sur une table de nuit) ;
-- un **enregistrement de ronflement** identique pour tous pendant la nuit simulée.
+- **4 tâches** : lancer une nuit, comprendre le bilan, réécouter un ronflement, trouver la qualité moyenne ;
+- **mesures** : réussite, temps, appuis, **SEQ** après chaque tâche (1 à 7), **SUS** à la fin (0 à 100, moyenne de référence 68).
 
-Les retours ont mené à la nouvelle formule de qualité (plus compréhensible et cohérente sur les nuits courtes) et à l'affichage de la semaine complète dans les Statistiques.
+| Tâche | Réussite | SEQ moyen (sur 7) |
+| --- | --- | --- |
+| T1 Lancer une nuit | 3 / 3 | 6,0 |
+| T2 Comprendre le bilan | 3 / 3 | **5,0** |
+| T3 Réécouter un ronflement | 3 / 3 | 6,7 |
+| T4 Trouver la qualité moyenne | 3 / 3 | 7,0 |
+
+**Résultats** : les 12 tâches ont été réussies sans aide et le **SUS moyen est de 83** (65, 87,5 et 97,5). La tâche la plus difficile était la compréhension du bilan : une note de 99 % après un test où l'on ronflait n'était pas cohérente (« beaucoup ronflé, bien dormi ? »), et la page des Statistiques ne montrait pas clairement quelle nuit était la sienne.
+
+**Ce que nous avons changé** : la nouvelle formule de qualité (part de la nuit passée sans ronfler, voir la section 12) et l'affichage de la semaine complète, du lundi au dimanche, avec le jour actuel en couleur.
 
 ---
 
@@ -431,7 +444,7 @@ Les retours ont mené à la nouvelle formule de qualité (plus compréhensible e
 | --- | --- | --- |
 | **Inès** | Interface et stockage | Projet et navigation, écran Sommeil, base Room et Repository, Journal (cercle, cartes, courbe), Statistiques (graphiques de la semaine, moyennes), Profil, widget Glance, calculs partagés, tests unitaires et Compose, plan des tests d'utilisabilité |
 | **Aliona** | Audio et arrière-plan | Lecture du micro et décibels, écran Nuit en cours, service au premier plan, permissions, extraits WAV, tests audio |
-| **Kaouthar** | Analyse et détection | Détection par seuil et FFT, types de sons, lecture des sons dans le Journal, enregistrements de test, YAMNet (préparé), tests du détecteur |
+| **Kaouthar** | Analyse et détection | Détection par seuil et FFT, types de sons, lecture des sons dans le Journal, enregistrements de test, YAMNet (préparé), tests du détecteur, correction de la détection (seuils, ordre des règles, seuls les ronflements et les toux gardés) |
 
 ### Méthode de travail
 
@@ -445,13 +458,14 @@ Les retours ont mené à la nouvelle formule de qualité (plus compréhensible e
 
 | Limite | Amélioration envisagée |
 | --- | --- |
-| Le seuil de détection est réglé bas pour la démonstration : des bruits peuvent être comptés comme ronflements | Régler le seuil d'après le **bruit ambiant** mesuré en début de nuit |
+| Le seuil de volume est fixe (20 sur notre échelle), quelle que soit la chambre | Régler le seuil d'après le **bruit ambiant** mesuré en début de nuit |
 | Les règles de détection ont été réglées sur peu d'enregistrements | Collecter plus d'enregistrements, **brancher YAMNet** et le comparer aux règles |
-| Un bruit grave isolé peut passer pour un ronflement | Vérifier le **rythme respiratoire** (un ronflement revient toutes les 3 à 6 s) |
+| La règle « ronflement » passe en premier : un bruit de moteur grave et un peu irrégulier peut être compté comme ronflement | Vérifier le **rythme respiratoire** (un ronflement revient toutes les 3 à 6 s) |
 | La détection peut se tromper | Bouton **« Pas mon ronflement »** pour corriger un son |
+| « Effacer mes nuits » vide la base, mais les fichiers WAV restent dans le stockage privé de l'appli | Supprimer aussi le dossier des sons |
 | La base est recréée si sa structure change | Écrire de vraies **migrations Room** |
 | Les ViewModels créent eux-mêmes leur Repository | **Injection de dépendances** (Hilt) pour tester les ViewModels avec une fausse base |
-| Un extrait WAV est gardé pour chaque son | Ne garder que les ronflements et supprimer les anciens extraits |
+| Les Statistiques ne montrent que la semaine en cours | Flèches pour **parcourir les semaines précédentes** |
 | Pas de réveil | Réveil intelligent dans une fenêtre de 30 minutes |
 
 ---
